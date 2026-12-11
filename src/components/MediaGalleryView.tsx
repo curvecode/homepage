@@ -11,6 +11,7 @@ import {
 import { useEffect, useState } from 'react';
 import { PhotoItem, VideoItem } from '../types';
 import { extractYoutubeId } from '../utils/markdownExport';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 interface MediaGalleryViewProps {
   photos: PhotoItem[];
@@ -118,7 +119,7 @@ export function MediaGalleryView({ photos, videos }: MediaGalleryViewProps) {
               }`}
             >
               <img
-                src={photo.imageUrl}
+                src={resolveAssetUrl(photo.imageUrl)}
                 alt={photo.title}
                 referrerPolicy="no-referrer"
                 className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
@@ -337,7 +338,7 @@ export function MediaGalleryView({ photos, videos }: MediaGalleryViewProps) {
           >
             <div className="flex items-center justify-center bg-black lg:col-span-8">
               <img
-                src={activePhoto.imageUrl}
+                src={resolveAssetUrl(activePhoto.imageUrl)}
                 alt={activePhoto.title}
                 referrerPolicy="no-referrer"
                 className="max-h-[65vh] w-full object-contain lg:max-h-[85vh]"

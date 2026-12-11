@@ -35,11 +35,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
-      - run: npm ci
-      - run: npm run build
+      - id: pages
+        uses: actions/configure-pages@v5
+      - run: npm install
+      - env:
+          VITE_BASE_PATH: \${{ steps.pages.outputs.base_path }}/
+        run: npm run build
       - run: touch dist/.nojekyll
-      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist

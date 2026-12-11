@@ -39,6 +39,7 @@ import {
   extractYoutubeId,
   slugifyVietnamese,
 } from '../utils/markdownExport';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 interface AdminDashboardViewProps {
   user: User | null;
@@ -1220,7 +1221,7 @@ export function AdminDashboardView({
                   >
                     <div className="flex items-center gap-4 min-w-0">
                       <img
-                        src={ph.imageUrl}
+                        src={resolveAssetUrl(ph.imageUrl)}
                         alt={ph.title}
                         referrerPolicy="no-referrer"
                         className="h-16 w-16 rounded-lg object-cover shrink-0"

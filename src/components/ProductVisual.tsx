@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ProductItem } from '../types';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 interface ProductVisualProps {
   product: ProductItem;
@@ -15,7 +16,7 @@ export function ProductVisual({ product, className = '' }: ProductVisualProps) {
         className={`relative overflow-hidden bg-zinc-100 ${className}`}
       >
         <img
-          src={product.imageUrl}
+          src={resolveAssetUrl(product.imageUrl)}
           alt={product.name}
           referrerPolicy="no-referrer"
           onError={() => setImageError(true)}

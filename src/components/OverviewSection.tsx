@@ -10,6 +10,7 @@ import {
 } from '../types';
 import { ProductVisual } from './ProductVisual';
 import { SocialBar } from './SocialBar';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 interface OverviewSectionProps {
   profile: SiteProfileData;
@@ -91,7 +92,7 @@ export function OverviewSection({
             <div className="relative h-full min-h-[300px] overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-100">
               {!heroError ? (
                 <img
-                  src={profile.heroImage}
+                  src={resolveAssetUrl(profile.heroImage)}
                   alt={`Góc làm việc của ${profile.brand}`}
                   referrerPolicy="no-referrer"
                   onError={() => setHeroError(true)}
@@ -292,7 +293,7 @@ export function OverviewSection({
                 className="group relative aspect-[3/4] overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100 text-left cursor-pointer"
               >
                 <img
-                  src={photo.imageUrl}
+                  src={resolveAssetUrl(photo.imageUrl)}
                   alt={photo.title}
                   referrerPolicy="no-referrer"
                   className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"

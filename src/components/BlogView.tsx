@@ -15,6 +15,7 @@ import {
   buildMarkdownDocument,
   downloadPostAsMarkdown,
 } from '../utils/markdownExport';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 interface BlogViewProps {
   posts: BlogPost[];
@@ -159,7 +160,7 @@ export function BlogView({
         {selectedPost.coverImage && (
           <div className="my-8 overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-100">
             <img
-              src={selectedPost.coverImage}
+              src={resolveAssetUrl(selectedPost.coverImage)}
               alt={selectedPost.title}
               referrerPolicy="no-referrer"
               className="max-h-[440px] w-full object-cover"
@@ -288,7 +289,7 @@ export function BlogView({
               {post.coverImage && (
                 <div className="h-48 w-full overflow-hidden border-b border-zinc-100 bg-zinc-100">
                   <img
-                    src={post.coverImage}
+                    src={resolveAssetUrl(post.coverImage)}
                     alt={post.title}
                     referrerPolicy="no-referrer"
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
