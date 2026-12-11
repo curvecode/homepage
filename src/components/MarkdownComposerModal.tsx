@@ -1,0 +1,348 @@
+import { Download, Save, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { BlogPost } from '../types';
+import {
+  downloadPostAsMarkdown,
+  extractYoutubeId,
+  slugifyVietnamese,
+} from '../utils/markdownExport';
+
+interface MarkdownComposerModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onPublishDraft: (post: BlogPost) => void;
+}
+
+const DEFAULT_TEMPLATE = `## Giới thiệu nhanh
+
+Viết nội dung bằng **Markdown** chuẩn GitHub. Bạn có thể chèn khối mã nguồn cho bài kỹ thuật hoặc danh sách nguyên liệu cho công thức nấu ăn.
+
+### Danh sách kiểm tra / Nguyên liệu
+
+- [ ] Chuẩn bị dữ liệu đầu vào
+- [ ] Kiểm thử trên nhánh \`gh-pages\`
+
+\`\`\`typescript
+function helloCurveCode(topic: string) {
+  return \`Xin chào từ \${topic}\`;
+}
+\`\`\`
+
+> Mẹo: Nhấn nút "Tải tệp .md" để lưu ngay thành file Markdown kèm YAML frontmatter sẵn sàng commit lên GitHub.`;
+
+export function MarkdownComposerModal({
+  isOpen,
+  onClose,
+  onPublishDraft,
+}: MarkdownComposerModalProps) {
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState<'computer-science' | 'cooking'>(
+    'computer-science',
+  );
+  const [excerpt, setExcerpt] = useState('');
+  const [tagsInput, setTagsInput] = useState('Markdown, Ghi chú');
+  const [youtubeInput, setYoutubeInput] = useState('');
+  const [content, setContent] = useState(DEFAULT_TEMPLATE);
+  const [errorMessage, setErrorMessage] = useState('');
+
+  useEffect(() => {
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isOpen) onClose();
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  const insertSnippet = (snippet: string) => {
+    setContent((prev) => `${prev}\n\n${snippet}`);
+  };
+
+  const buildPostObject = (): BlogPost | null => {
+    if (!title.trim()) {
+      setErrorMessage('Vui lòng nhập tiêu đề bài viết trước khi lưu hoặc tải.');
+      return null;
+    }
+    setErrorMessage('');
+
+    const tags = tagsInput
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+
+    const parsedYt = extractYoutubeId(youtubeInput);
+    const wordCount = content.trim().split(/\s+/).length;
+    const minutes = Math.max(1, Math.round(wordCount / 180));
+
+    return {
+      id: `draft-${Date.now()}`,
+      slug: slugifyVietnamese(title) || `bai-viet-${Date.now()}`,
+      title: title.trim(),
+      excerpt:
+        excerpt.trim() ||
+        'Bài viết nháp soạn trực tiếp bằng trình soạn thảo Markdown của CurveCode.',
+      category,
+      categoryLabel:
+        category === 'computer-science'
+          ? 'Kiến thức máy tính'
+          : 'Công thức nấu ăn',
+      publishedAt: new Date().toLocaleDateString('vi-VN', {
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric',
+      }),
+      readingTime: `${minutes} phút đọc`,
+      youtubeId: parsedYt ?? undefined,
+      tags: tags.length > 0 ? tags : ['Markdown'],
+      content,
+      isUserCreated: true,
+    };
+  };
+
+  const handleDownload = () => {
+    const post = buildPostObject();
+    if (!post) return;
+    downloadPostAsMarkdown(post);
+  };
+
+  const handlePublish = () => {
+    const post = buildPostObject();
+    if (!post) return;
+    onPublishDraft(post);
+    onClose();
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="composer-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6 backdrop-blur-xs"
+      onClick={onClose}
+    >
+      <div
+        className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Modal Header */}
+        <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
+          <div>
+            <h2
+              id="composer-modal-title"
+              className="font-display text-lg font-bold text-[#111315]"
+            >
+              Trình soạn thảo bài viết Markdown (.md)
+            </h2>
+            <p className="text-xs text-zinc-500">
+              Xem trước trực tiếp, lưu thử nghiệm vào blog hoặc tải tệp .md chuẩn YAML Frontmatter cho GitHub Pages.
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Đóng trình soạn thảo"
+            onClick={onClose}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-zinc-500 cursor-pointer hover:bg-zinc-100 hover:text-[#111315]"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Metadata Bar */}
+        <div className="grid grid-cols-1 gap-3 border-b border-zinc-200 bg-zinc-50 px-6 py-4 md:grid-cols-12">
+          <div className="md:col-span-5">
+            <label
+              htmlFor="md-title"
+              className="mb-1 block text-xs font-medium text-zinc-600"
+            >
+              Tiêu đề bài viết
+            </label>
+            <input
+              id="md-title"
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Ví dụ: Tìm hiểu Memory Leak trong JavaScript"
+              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none"
+            />
+          </div>
+
+          <div className="md:col-span-3">
+            <label
+              htmlFor="md-category"
+              className="mb-1 block text-xs font-medium text-zinc-600"
+            >
+              Chuyên mục
+            </label>
+            <select
+              id="md-category"
+              value={category}
+              onChange={(e) =>
+                setCategory(e.target.value as 'computer-science' | 'cooking')
+              }
+              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none"
+            >
+              <option value="computer-science">Kiến thức máy tính</option>
+              <option value="cooking">Công thức nấu ăn</option>
+            </select>
+          </div>
+
+          <div className="md:col-span-4">
+            <label
+              htmlFor="md-youtube"
+              className="mb-1 block text-xs font-medium text-zinc-600"
+            >
+              Link hoặc ID YouTube nhúng (tuỳ chọn)
+            </label>
+            <input
+              id="md-youtube"
+              type="text"
+              value={youtubeInput}
+              onChange={(e) => setYoutubeInput(e.target.value)}
+              placeholder="https://youtube.com/watch?v=..."
+              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none"
+            />
+          </div>
+
+          <div className="md:col-span-8">
+            <label
+              htmlFor="md-excerpt"
+              className="mb-1 block text-xs font-medium text-zinc-600"
+            >
+              Mô tả ngắn
+            </label>
+            <input
+              id="md-excerpt"
+              type="text"
+              value={excerpt}
+              onChange={(e) => setExcerpt(e.target.value)}
+              placeholder="Tóm tắt ngắn gọn nội dung chính của bài viết..."
+              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none"
+            />
+          </div>
+
+          <div className="md:col-span-4">
+            <label
+              htmlFor="md-tags"
+              className="mb-1 block text-xs font-medium text-zinc-600"
+            >
+              Thẻ (ngăn cách bởi dấu phẩy)
+            </label>
+            <input
+              id="md-tags"
+              type="text"
+              value={tagsInput}
+              onChange={(e) => setTagsInput(e.target.value)}
+              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none"
+            />
+          </div>
+        </div>
+
+        {/* Split Editor & Preview */}
+        <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-zinc-200 lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+          {/* Left Editor */}
+          <div className="flex min-h-0 flex-col">
+            <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 bg-white px-4 py-2 text-xs">
+              <span className="font-medium text-zinc-500">Chèn nhanh:</span>
+              <button
+                type="button"
+                onClick={() => insertSnippet('## Tiêu đề mục mới\n\nNội dung...')}
+                className="rounded border border-zinc-200 px-2 py-1 text-zinc-700 cursor-pointer hover:bg-zinc-100"
+              >
+                Tiêu đề H2
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  insertSnippet('```ts\nconsole.log("CurveCode");\n```')
+                }
+                className="rounded border border-zinc-200 px-2 py-1 text-zinc-700 cursor-pointer hover:bg-zinc-100"
+              >
+                Khối Code
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  insertSnippet(
+                    '- [ ] Nguyên liệu 1 (100g)\n- [ ] Nguyên liệu 2 (2 thìa)',
+                  )
+                }
+                className="rounded border border-zinc-200 px-2 py-1 text-zinc-700 cursor-pointer hover:bg-zinc-100"
+              >
+                Checklist nguyên liệu
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  insertSnippet(
+                    '| Tiêu chí | Giá trị |\n| :--- | :--- |\n| Tốc độ | Nhanh |',
+                  )
+                }
+                className="rounded border border-zinc-200 px-2 py-1 text-zinc-700 cursor-pointer hover:bg-zinc-100"
+              >
+                Bảng
+              </button>
+            </div>
+            <textarea
+              aria-label="Nội dung Markdown"
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              className="h-full w-full flex-1 resize-none bg-[#FAFAFA] p-5 font-mono text-sm leading-relaxed text-[#111315] focus:outline-none"
+            />
+          </div>
+
+          {/* Right Live Preview */}
+          <div className="min-h-0 overflow-y-auto bg-white p-6">
+            <div className="mb-4 text-xs font-medium text-zinc-400">
+              Xem trước kết quả hiển thị
+            </div>
+            <h3 className="font-display text-2xl font-bold text-[#111315]">
+              {title.trim() || 'Tiêu đề bài viết xem trước'}
+            </h3>
+            {extractYoutubeId(youtubeInput) && (
+              <div className="my-4 aspect-video overflow-hidden rounded-xl bg-zinc-900">
+                <iframe
+                  title="Video xem trước"
+                  src={`https://www.youtube-nocookie.com/embed/${extractYoutubeId(youtubeInput)}`}
+                  className="h-full w-full border-0"
+                />
+              </div>
+            )}
+            <div className="markdown-body mt-4">
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                {content}
+              </ReactMarkdown>
+            </div>
+          </div>
+        </div>
+
+        {/* Footer Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 bg-zinc-50 px-6 py-4">
+          <div className="text-xs text-red-600 font-medium">
+            {errorMessage}
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={handleDownload}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-[#111315] cursor-pointer hover:bg-zinc-100"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              <span>Tải tệp .md</span>
+            </button>
+            <button
+              type="button"
+              onClick={handlePublish}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#2563EB] px-5 py-2 text-sm font-semibold text-white cursor-pointer hover:bg-[#1D4ED8]"
+            >
+              <Save className="h-4 w-4" aria-hidden="true" />
+              <span>Lưu & Xem trên Blog</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

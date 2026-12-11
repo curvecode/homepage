@@ -1,0 +1,388 @@
+import {
+  Camera,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Link2,
+  MapPin,
+  X,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { MOBILE_PHOTOS, YOUTUBE_VIDEOS } from '../data/siteData';
+import { PhotoItem, VideoItem } from '../types';
+import { extractYoutubeId } from '../utils/markdownExport';
+
+export function MediaGalleryView() {
+  const [activePhotoIndex, setActivePhotoIndex] = useState<number | null>(null);
+  const [selectedVideo, setSelectedVideo] = useState<VideoItem>(
+    YOUTUBE_VIDEOS[0],
+  );
+  const [customYtUrl, setCustomYtUrl] = useState('');
+  const [customYtError, setCustomYtError] = useState('');
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
+
+  const activePhoto: PhotoItem | null =
+    activePhotoIndex !== null ? MOBILE_PHOTOS[activePhotoIndex] : null;
+
+  useEffect(() => {
+    if (activePhotoIndex === null) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActivePhotoIndex(null);
+      } else if (e.key === 'ArrowRight') {
+        setActivePhotoIndex((prev) =>
+          prev === null ? null : (prev + 1) % MOBILE_PHOTOS.length,
+        );
+      } else if (e.key === 'ArrowLeft') {
+        setActivePhotoIndex((prev) =>
+          prev === null
+            ? null
+            : (prev - 1 + MOBILE_PHOTOS.length) % MOBILE_PHOTOS.length,
+        );
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [activePhotoIndex]);
+
+  const handlePreviewYoutube = (e: React.FormEvent) => {
+    e.preventDefault();
+    const id = extractYoutubeId(customYtUrl);
+    if (!id) {
+      setCustomYtError(
+        'Link hoặc ID YouTube không hợp lệ. Ví dụ: https://youtu.be/dQw4w9WgXcQ',
+      );
+      return;
+    }
+    setCustomYtError('');
+    setSelectedVideo({
+      id: `custom-${id}`,
+      youtubeId: id,
+      title: 'Video YouTube xem trước trực tiếp',
+      category: 'Nhúng từ URL',
+      duration: 'YouTube',
+      publishedAt: 'Hôm nay',
+      description: `Đang phát trực tiếp video có mã ID "${id}" thông qua trình phát youtube-nocookie nhẹ nhàng.`,
+    });
+  };
+
+  const handleCopyEmbedSnippet = async () => {
+    const snippet = `<div class="video-embed">\n  <iframe src="https://www.youtube-nocookie.com/embed/${selectedVideo.youtubeId}" loading="lazy" allowfullscreen></iframe>\n</div>`;
+    try {
+      await navigator.clipboard.writeText(snippet);
+      setCopiedSnippet(true);
+      setTimeout(() => setCopiedSnippet(false), 2000);
+    } catch {
+      setCopiedSnippet(false);
+    }
+  };
+
+  return (
+    <div className="space-y-20 py-10">
+      {/* Mobile Photography Section */}
+      <section className="space-y-8">
+        <div className="flex flex-col justify-between gap-4 border-b border-zinc-200 pb-8 sm:flex-row sm:items-end">
+          <div className="max-w-2xl space-y-2">
+            <h1 className="font-display text-3xl font-bold tracking-tight text-[#111315] sm:text-4xl">
+              Nhật ký ảnh chụp bằng điện thoại
+            </h1>
+            <p className="text-base text-zinc-600">
+              Những khung hình ghi lại nhanh trong lúc đi dạo, đi làm hoặc nấu ăn cuối tuần. Bấm vào từng ảnh để xem kích thước lớn và thông số chụp EXIF.
+            </p>
+          </div>
+          <div className="inline-flex items-center gap-2 text-xs font-mono text-zinc-500">
+            <Camera className="h-4 w-4" aria-hidden="true" />
+            <span>{MOBILE_PHOTOS.length} ảnh · Đã xoá toạ độ GPS</span>
+          </div>
+        </div>
+
+        {/* Media-First Asymmetric Bento Grid */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {MOBILE_PHOTOS.map((photo, index) => (
+            <button
+              key={photo.id}
+              type="button"
+              onClick={() => setActivePhotoIndex(index)}
+              className={`group relative overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-100 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${
+                index === 0 ? 'sm:row-span-2 min-h-[420px]' : 'aspect-[4/3]'
+              }`}
+            >
+              <img
+                src={photo.imageUrl}
+                alt={photo.title}
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+              />
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-5 text-white">
+                <p className="font-display text-base font-semibold">
+                  {photo.title}
+                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-300">
+                  <span>{photo.location}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums">
+                    {photo.focalLength} {photo.aperture} · {photo.iso}
+                  </span>
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* YouTube Embedded Section */}
+      <section className="space-y-8 border-t border-zinc-200 pt-14">
+        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
+          <div className="max-w-2xl space-y-2">
+            <h2 className="font-display text-2xl font-bold tracking-tight text-[#111315] sm:text-3xl">
+              Video YouTube nhúng trực tiếp
+            </h2>
+            <p className="text-base text-zinc-600">
+              Lưu trữ video trên YouTube để giữ dung lượng kho lưu trữ GitHub luôn nhẹ, chỉ nhúng trình phát 16:9 vào trang web khi người xem bấm mở.
+            </p>
+          </div>
+
+          <form
+            onSubmit={handlePreviewYoutube}
+            className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto"
+          >
+            <div className="relative flex-1 sm:w-72">
+              <Link2
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={customYtUrl}
+                onChange={(e) => setCustomYtUrl(e.target.value)}
+                placeholder="Dán link YouTube để thử nhúng..."
+                aria-label="Link video YouTube"
+                className="h-10 w-full rounded-lg border border-zinc-200 bg-white pl-9 pr-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              className="min-h-[40px] rounded-lg bg-[#111315] px-4 py-2 text-sm font-medium text-white whitespace-nowrap shrink-0 cursor-pointer hover:bg-[#2563EB]"
+            >
+              Xem thử nhúng
+            </button>
+          </form>
+        </div>
+
+        {customYtError && (
+          <p className="text-xs font-medium text-red-600">{customYtError}</p>
+        )}
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Theater Player */}
+          <div className="space-y-4 lg:col-span-8">
+            <div className="aspect-video overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-950">
+              <iframe
+                key={selectedVideo.youtubeId}
+                title={selectedVideo.title}
+                src={`https://www.youtube-nocookie.com/embed/${selectedVideo.youtubeId}`}
+                loading="lazy"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                className="h-full w-full border-0"
+              />
+            </div>
+
+            <div className="flex flex-col justify-between gap-4 rounded-2xl border border-zinc-200 bg-white p-6 sm:flex-row sm:items-start">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-xs text-zinc-500">
+                  <span className="font-medium text-[#2563EB]">
+                    {selectedVideo.category}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>{selectedVideo.publishedAt}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">{selectedVideo.duration}</span>
+                </div>
+                <h3 className="font-display text-xl font-semibold text-[#111315]">
+                  {selectedVideo.title}
+                </h3>
+                <p className="text-sm leading-relaxed text-zinc-600">
+                  {selectedVideo.description}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleCopyEmbedSnippet}
+                className="inline-flex min-h-[38px] items-center gap-1.5 self-start rounded-lg border border-zinc-200 px-3.5 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 cursor-pointer hover:bg-zinc-50"
+              >
+                {copiedSnippet ? (
+                  <>
+                    <Check
+                      className="h-3.5 w-3.5 text-[#2563EB]"
+                      aria-hidden="true"
+                    />
+                    <span>Đã chép mã nhúng</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Chép mã nhúng MD</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Playlist Selector */}
+          <div className="space-y-3 lg:col-span-4">
+            <div className="text-xs font-semibold text-zinc-500">
+              Danh sách video trên kênh ({YOUTUBE_VIDEOS.length})
+            </div>
+            <div className="space-y-3">
+              {YOUTUBE_VIDEOS.map((video) => {
+                const isSelected = selectedVideo.youtubeId === video.youtubeId;
+                return (
+                  <button
+                    key={video.id}
+                    type="button"
+                    onClick={() => setSelectedVideo(video)}
+                    className={`w-full rounded-xl border p-4 text-left cursor-pointer transition-colors duration-150 ${
+                      isSelected
+                        ? 'border-[#2563EB] bg-white'
+                        : 'border-zinc-200 bg-white hover:border-zinc-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs text-zinc-500">
+                      <span
+                        className={
+                          isSelected ? 'font-semibold text-[#2563EB]' : ''
+                        }
+                      >
+                        {video.category}
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {video.duration}
+                      </span>
+                    </div>
+                    <h4 className="mt-1.5 font-display text-sm font-semibold text-[#111315] line-clamp-2">
+                      {video.title}
+                    </h4>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Fullscreen Lightbox Modal */}
+      {activePhoto && activePhotoIndex !== null && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={activePhoto.title}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-xs"
+          onClick={() => setActivePhotoIndex(null)}
+        >
+          <button
+            type="button"
+            aria-label="Đóng trình xem ảnh"
+            onClick={() => setActivePhotoIndex(null)}
+            className="absolute right-4 top-4 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white cursor-pointer hover:bg-white/20"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            aria-label="Ảnh trước"
+            onClick={(e) => {
+              e.stopPropagation();
+              setActivePhotoIndex(
+                (activePhotoIndex - 1 + MOBILE_PHOTOS.length) %
+                  MOBILE_PHOTOS.length,
+              );
+            }}
+            className="absolute left-4 top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white cursor-pointer hover:bg-white/20 md:inline-flex"
+          >
+            <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            aria-label="Ảnh tiếp theo"
+            onClick={(e) => {
+              e.stopPropagation();
+              setActivePhotoIndex((activePhotoIndex + 1) % MOBILE_PHOTOS.length);
+            }}
+            className="absolute right-4 top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white cursor-pointer hover:bg-white/20 md:inline-flex"
+          >
+            <ChevronRight className="h-5 w-5" aria-hidden="true" />
+          </button>
+
+          <div
+            className="grid max-h-[90vh] w-full max-w-5xl grid-cols-1 overflow-hidden rounded-2xl bg-[#111315] text-white lg:grid-cols-12"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-center bg-black lg:col-span-8">
+              <img
+                src={activePhoto.imageUrl}
+                alt={activePhoto.title}
+                referrerPolicy="no-referrer"
+                className="max-h-[65vh] w-full object-contain lg:max-h-[85vh]"
+              />
+            </div>
+
+            <div className="flex flex-col justify-between p-6 lg:col-span-4">
+              <div className="space-y-4">
+                <div className="text-xs font-mono text-zinc-400 tabular-nums">
+                  {activePhotoIndex + 1} / {MOBILE_PHOTOS.length}
+                </div>
+                <h3 className="font-display text-2xl font-bold text-white">
+                  {activePhoto.title}
+                </h3>
+                <p className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
+                  <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {activePhoto.location} · {activePhoto.capturedAt}
+                  </span>
+                </p>
+                <p className="text-sm leading-relaxed text-zinc-300">
+                  {activePhoto.story}
+                </p>
+              </div>
+
+              <div className="mt-6 space-y-3 border-t border-zinc-800 pt-5">
+                <div className="text-xs font-medium text-zinc-400">
+                  Thông số ảnh gốc (EXIF)
+                </div>
+                <dl className="grid grid-cols-2 gap-3 font-mono text-xs tabular-nums">
+                  <div>
+                    <dt className="text-zinc-500">Tiêu cự</dt>
+                    <dd className="mt-0.5 text-zinc-100">
+                      {activePhoto.focalLength}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-zinc-500">Khẩu độ</dt>
+                    <dd className="mt-0.5 text-zinc-100">
+                      {activePhoto.aperture}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-zinc-500">Tốc độ</dt>
+                    <dd className="mt-0.5 text-zinc-100">
+                      {activePhoto.shutter}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-zinc-500">Độ nhạy sáng</dt>
+                    <dd className="mt-0.5 text-zinc-100">{activePhoto.iso}</dd>
+                  </div>
+                </dl>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
