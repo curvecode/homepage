@@ -9,42 +9,50 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { MOBILE_PHOTOS, YOUTUBE_VIDEOS } from '../data/siteData';
 import { PhotoItem, VideoItem } from '../types';
 import { extractYoutubeId } from '../utils/markdownExport';
 
-export function MediaGalleryView() {
+interface MediaGalleryViewProps {
+  photos: PhotoItem[];
+  videos: VideoItem[];
+}
+
+export function MediaGalleryView({ photos, videos }: MediaGalleryViewProps) {
   const [activePhotoIndex, setActivePhotoIndex] = useState<number | null>(null);
-  const [selectedVideo, setSelectedVideo] = useState<VideoItem>(
-    YOUTUBE_VIDEOS[0],
+  const [selectedVideo, setSelectedVideo] = useState<VideoItem | null>(
+    videos[0] ?? null,
   );
   const [customYtUrl, setCustomYtUrl] = useState('');
   const [customYtError, setCustomYtError] = useState('');
   const [copiedSnippet, setCopiedSnippet] = useState(false);
 
+  useEffect(() => {
+    if (videos.length > 0 && !selectedVideo) {
+      setSelectedVideo(videos[0]);
+    }
+  }, [videos, selectedVideo]);
+
   const activePhoto: PhotoItem | null =
-    activePhotoIndex !== null ? MOBILE_PHOTOS[activePhotoIndex] : null;
+    activePhotoIndex !== null ? photos[activePhotoIndex] ?? null : null;
 
   useEffect(() => {
-    if (activePhotoIndex === null) return;
+    if (activePhotoIndex === null || photos.length === 0) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setActivePhotoIndex(null);
       } else if (e.key === 'ArrowRight') {
         setActivePhotoIndex((prev) =>
-          prev === null ? null : (prev + 1) % MOBILE_PHOTOS.length,
+          prev === null ? null : (prev + 1) % photos.length,
         );
       } else if (e.key === 'ArrowLeft') {
         setActivePhotoIndex((prev) =>
-          prev === null
-            ? null
-            : (prev - 1 + MOBILE_PHOTOS.length) % MOBILE_PHOTOS.length,
+          prev === null ? null : (prev - 1 + photos.length) % photos.length,
         );
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [activePhotoIndex]);
+  }, [activePhotoIndex, photos.length]);
 
   const handlePreviewYoutube = (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,6 +76,7 @@ export function MediaGalleryView() {
   };
 
   const handleCopyEmbedSnippet = async () => {
+    if (!selectedVideo) return;
     const snippet = `<div class="video-embed">\n  <iframe src="https://www.youtube-nocookie.com/embed/${selectedVideo.youtubeId}" loading="lazy" allowfullscreen></iframe>\n</div>`;
     try {
       await navigator.clipboard.writeText(snippet);
@@ -93,13 +102,13 @@ export function MediaGalleryView() {
           </div>
           <div className="inline-flex items-center gap-2 text-xs font-mono text-zinc-500">
             <Camera className="h-4 w-4" aria-hidden="true" />
-            <span>{MOBILE_PHOTOS.length} ảnh · Đã xoá toạ độ GPS</span>
+            <span>{photos.length} ảnh · Đã xoá toạ độ GPS</span>
           </div>
         </div>
 
         {/* Media-First Asymmetric Bento Grid */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {MOBILE_PHOTOS.map((photo, index) => (
+          {photos.map((photo, index) => (
             <button
               key={photo.id}
               type="button"
@@ -174,103 +183,108 @@ export function MediaGalleryView() {
           <p className="text-xs font-medium text-red-600">{customYtError}</p>
         )}
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Theater Player */}
-          <div className="space-y-4 lg:col-span-8">
-            <div className="aspect-video overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-950">
-              <iframe
-                key={selectedVideo.youtubeId}
-                title={selectedVideo.title}
-                src={`https://www.youtube-nocookie.com/embed/${selectedVideo.youtubeId}`}
-                loading="lazy"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                className="h-full w-full border-0"
-              />
-            </div>
-
-            <div className="flex flex-col justify-between gap-4 rounded-2xl border border-zinc-200 bg-white p-6 sm:flex-row sm:items-start">
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 text-xs text-zinc-500">
-                  <span className="font-medium text-[#2563EB]">
-                    {selectedVideo.category}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>{selectedVideo.publishedAt}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">{selectedVideo.duration}</span>
-                </div>
-                <h3 className="font-display text-xl font-semibold text-[#111315]">
-                  {selectedVideo.title}
-                </h3>
-                <p className="text-sm leading-relaxed text-zinc-600">
-                  {selectedVideo.description}
-                </p>
+        {selectedVideo && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Theater Player */}
+            <div className="space-y-4 lg:col-span-8">
+              <div className="aspect-video overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-950">
+                <iframe
+                  key={selectedVideo.youtubeId}
+                  title={selectedVideo.title}
+                  src={`https://www.youtube-nocookie.com/embed/${selectedVideo.youtubeId}`}
+                  loading="lazy"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                  className="h-full w-full border-0"
+                />
               </div>
 
-              <button
-                type="button"
-                onClick={handleCopyEmbedSnippet}
-                className="inline-flex min-h-[38px] items-center gap-1.5 self-start rounded-lg border border-zinc-200 px-3.5 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 cursor-pointer hover:bg-zinc-50"
-              >
-                {copiedSnippet ? (
-                  <>
-                    <Check
-                      className="h-3.5 w-3.5 text-[#2563EB]"
-                      aria-hidden="true"
-                    />
-                    <span>Đã chép mã nhúng</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Chép mã nhúng MD</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
+              <div className="flex flex-col justify-between gap-4 rounded-2xl border border-zinc-200 bg-white p-6 sm:flex-row sm:items-start">
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2 text-xs text-zinc-500">
+                    <span className="font-medium text-[#2563EB]">
+                      {selectedVideo.category}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{selectedVideo.publishedAt}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">
+                      {selectedVideo.duration}
+                    </span>
+                  </div>
+                  <h3 className="font-display text-xl font-semibold text-[#111315]">
+                    {selectedVideo.title}
+                  </h3>
+                  <p className="text-sm leading-relaxed text-zinc-600">
+                    {selectedVideo.description}
+                  </p>
+                </div>
 
-          {/* Playlist Selector */}
-          <div className="space-y-3 lg:col-span-4">
-            <div className="text-xs font-semibold text-zinc-500">
-              Danh sách video trên kênh ({YOUTUBE_VIDEOS.length})
+                <button
+                  type="button"
+                  onClick={handleCopyEmbedSnippet}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 self-start rounded-lg border border-zinc-200 px-3.5 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 cursor-pointer hover:bg-zinc-50"
+                >
+                  {copiedSnippet ? (
+                    <>
+                      <Check
+                        className="h-3.5 w-3.5 text-[#2563EB]"
+                        aria-hidden="true"
+                      />
+                      <span>Đã chép mã nhúng</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Chép mã nhúng MD</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
-            <div className="space-y-3">
-              {YOUTUBE_VIDEOS.map((video) => {
-                const isSelected = selectedVideo.youtubeId === video.youtubeId;
-                return (
-                  <button
-                    key={video.id}
-                    type="button"
-                    onClick={() => setSelectedVideo(video)}
-                    className={`w-full rounded-xl border p-4 text-left cursor-pointer transition-colors duration-150 ${
-                      isSelected
-                        ? 'border-[#2563EB] bg-white'
-                        : 'border-zinc-200 bg-white hover:border-zinc-300'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between text-xs text-zinc-500">
-                      <span
-                        className={
-                          isSelected ? 'font-semibold text-[#2563EB]' : ''
-                        }
-                      >
-                        {video.category}
-                      </span>
-                      <span className="font-mono tabular-nums">
-                        {video.duration}
-                      </span>
-                    </div>
-                    <h4 className="mt-1.5 font-display text-sm font-semibold text-[#111315] line-clamp-2">
-                      {video.title}
-                    </h4>
-                  </button>
-                );
-              })}
+
+            {/* Playlist Selector */}
+            <div className="space-y-3 lg:col-span-4">
+              <div className="text-xs font-semibold text-zinc-500">
+                Danh sách video trên kênh ({videos.length})
+              </div>
+              <div className="space-y-3">
+                {videos.map((video) => {
+                  const isSelected =
+                    selectedVideo.youtubeId === video.youtubeId;
+                  return (
+                    <button
+                      key={video.id}
+                      type="button"
+                      onClick={() => setSelectedVideo(video)}
+                      className={`w-full rounded-xl border p-4 text-left cursor-pointer transition-colors duration-150 ${
+                        isSelected
+                          ? 'border-[#2563EB] bg-white'
+                          : 'border-zinc-200 bg-white hover:border-zinc-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-xs text-zinc-500">
+                        <span
+                          className={
+                            isSelected ? 'font-semibold text-[#2563EB]' : ''
+                          }
+                        >
+                          {video.category}
+                        </span>
+                        <span className="font-mono tabular-nums">
+                          {video.duration}
+                        </span>
+                      </div>
+                      <h4 className="mt-1.5 font-display text-sm font-semibold text-[#111315] line-clamp-2">
+                        {video.title}
+                      </h4>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </section>
 
       {/* Fullscreen Lightbox Modal */}
@@ -297,8 +311,7 @@ export function MediaGalleryView() {
             onClick={(e) => {
               e.stopPropagation();
               setActivePhotoIndex(
-                (activePhotoIndex - 1 + MOBILE_PHOTOS.length) %
-                  MOBILE_PHOTOS.length,
+                (activePhotoIndex - 1 + photos.length) % photos.length,
               );
             }}
             className="absolute left-4 top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white cursor-pointer hover:bg-white/20 md:inline-flex"
@@ -311,7 +324,7 @@ export function MediaGalleryView() {
             aria-label="Ảnh tiếp theo"
             onClick={(e) => {
               e.stopPropagation();
-              setActivePhotoIndex((activePhotoIndex + 1) % MOBILE_PHOTOS.length);
+              setActivePhotoIndex((activePhotoIndex + 1) % photos.length);
             }}
             className="absolute right-4 top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white cursor-pointer hover:bg-white/20 md:inline-flex"
           >
@@ -334,7 +347,7 @@ export function MediaGalleryView() {
             <div className="flex flex-col justify-between p-6 lg:col-span-4">
               <div className="space-y-4">
                 <div className="text-xs font-mono text-zinc-400 tabular-nums">
-                  {activePhotoIndex + 1} / {MOBILE_PHOTOS.length}
+                  {activePhotoIndex + 1} / {photos.length}
                 </div>
                 <h3 className="font-display text-2xl font-bold text-white">
                   {activePhoto.title}

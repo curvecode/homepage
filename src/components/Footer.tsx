@@ -1,12 +1,12 @@
-import { PROFILE_INFO } from '../data/siteData';
-import { NavSection } from '../types';
+import { NavSection, SiteProfileData } from '../types';
 import { SocialBar } from './SocialBar';
 
 interface FooterProps {
+  profile: SiteProfileData;
   onNavigate: (section: NavSection) => void;
 }
 
-export function Footer({ onNavigate }: FooterProps) {
+export function Footer({ profile, onNavigate }: FooterProps) {
   const handleJump = (section: NavSection) => {
     onNavigate(section);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -17,19 +17,19 @@ export function Footer({ onNavigate }: FooterProps) {
       <div className="mx-auto flex max-w-[1200px] flex-col justify-between gap-8 px-4 py-10 sm:px-6 md:flex-row md:items-center">
         <div className="space-y-2">
           <div className="font-display text-lg font-bold text-[#111315]">
-            {PROFILE_INFO.brand}
+            {profile.brand}
           </div>
           <p className="text-sm text-zinc-500">
             Trang cá nhân tĩnh thiết kế cho{' '}
             <a
-              href={PROFILE_INFO.repoUrl}
+              href={profile.repoUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="text-zinc-700 underline underline-offset-4 hover:text-[#2563EB]"
             >
               curvecode.github.io
             </a>
-            . Xây dựng bằng React, Tailwind CSS và Markdown.
+            . Quản trị nội dung qua Firebase CMS.
           </p>
         </div>
 
@@ -68,10 +68,10 @@ export function Footer({ onNavigate }: FooterProps) {
               onClick={() => handleJump('architecture')}
               className="cursor-pointer hover:text-[#111315]"
             >
-              Kiến trúc GH Pages
+              Deploy GH Pages
             </button>
           </div>
-          <SocialBar compact />
+          <SocialBar profile={profile} compact />
         </div>
       </div>
     </footer>

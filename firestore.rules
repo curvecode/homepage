@@ -1,0 +1,278 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'curvecode@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidStringList(listVal, maxItems) {
+      return listVal is list && listVal.size() <= maxItems && (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    // Entity validation blueprints
+    function isValidSiteProfile(data) {
+      return data.keys().hasAll([
+        'brand', 'ownerName', 'role', 'headline', 'bio',
+        'location', 'repoUrl', 'heroImage', 'updatedBy', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'brand', 'ownerName', 'role', 'headline', 'bio',
+        'location', 'repoUrl', 'heroImage', 'githubUrl',
+        'youtubeUrl', 'facebookUrl', 'contactEmail', 'updatedBy', 'updatedAt'
+      ]) &&
+      isValidString(data.brand, 1, 60) &&
+      isValidString(data.ownerName, 1, 80) &&
+      isValidString(data.role, 1, 120) &&
+      isValidString(data.headline, 1, 240) &&
+      isValidString(data.bio, 1, 1000) &&
+      isValidString(data.location, 1, 100) &&
+      isValidString(data.repoUrl, 1, 300) &&
+      isValidString(data.heroImage, 1, 500) &&
+      isOptionalString(data, 'githubUrl', 300) &&
+      isOptionalString(data, 'youtubeUrl', 300) &&
+      isOptionalString(data, 'facebookUrl', 300) &&
+      isOptionalString(data, 'contactEmail', 160) &&
+      data.updatedBy == request.auth.uid &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+        'name', 'tagline', 'description', 'category', 'categoryLabel',
+        'year', 'stack', 'visualType', 'repoUrl', 'highlights',
+        'published', 'authorId', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'name', 'tagline', 'description', 'category', 'categoryLabel',
+        'year', 'stack', 'imageUrl', 'visualType', 'repoUrl', 'demoUrl',
+        'highlights', 'published', 'authorId', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidString(data.name, 1, 120) &&
+      isValidString(data.tagline, 1, 280) &&
+      isValidString(data.description, 1, 2500) &&
+      data.category in ['devtools', 'web', 'utility'] &&
+      isValidString(data.categoryLabel, 1, 60) &&
+      isValidString(data.year, 4, 10) &&
+      isValidStringList(data.stack, 8) &&
+      isOptionalString(data, 'imageUrl', 500) &&
+      data.visualType in ['image', 'architecture', 'keyboard', 'camera'] &&
+      isValidString(data.repoUrl, 1, 300) &&
+      isOptionalString(data, 'demoUrl', 300) &&
+      isValidStringList(data.highlights, 8) &&
+      data.published is bool &&
+      isValidString(data.authorId, 1, 128) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPost(data) {
+      return data.keys().hasAll([
+        'slug', 'title', 'excerpt', 'category', 'categoryLabel',
+        'publishedAt', 'readingTime', 'tags', 'content',
+        'published', 'authorId', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'slug', 'title', 'excerpt', 'category', 'categoryLabel',
+        'publishedAt', 'readingTime', 'coverImage', 'youtubeId',
+        'tags', 'content', 'published', 'authorId', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidString(data.slug, 1, 160) &&
+      data.slug.matches('^[a-z0-9-]+$') &&
+      isValidString(data.title, 1, 240) &&
+      isValidString(data.excerpt, 1, 600) &&
+      data.category in ['computer-science', 'cooking'] &&
+      isValidString(data.categoryLabel, 1, 80) &&
+      isValidString(data.publishedAt, 1, 60) &&
+      isValidString(data.readingTime, 1, 40) &&
+      isOptionalString(data, 'coverImage', 500) &&
+      isOptionalString(data, 'youtubeId', 32) &&
+      isValidStringList(data.tags, 10) &&
+      isValidString(data.content, 1, 80000) &&
+      data.published is bool &&
+      isValidString(data.authorId, 1, 128) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPhoto(data) {
+      return data.keys().hasAll([
+        'title', 'location', 'capturedAt', 'device', 'focalLength',
+        'aperture', 'shutter', 'iso', 'imageUrl', 'aspect', 'story',
+        'published', 'authorId', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'title', 'location', 'capturedAt', 'device', 'focalLength',
+        'aperture', 'shutter', 'iso', 'imageUrl', 'aspect', 'story',
+        'published', 'authorId', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidString(data.title, 1, 160) &&
+      isValidString(data.location, 1, 140) &&
+      isValidString(data.capturedAt, 1, 60) &&
+      isValidString(data.device, 1, 120) &&
+      isValidString(data.focalLength, 1, 30) &&
+      isValidString(data.aperture, 1, 30) &&
+      isValidString(data.shutter, 1, 30) &&
+      isValidString(data.iso, 1, 30) &&
+      isValidString(data.imageUrl, 1, 500) &&
+      data.aspect in ['portrait', 'landscape'] &&
+      isValidString(data.story, 1, 1200) &&
+      data.published is bool &&
+      isValidString(data.authorId, 1, 128) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidVideo(data) {
+      return data.keys().hasAll([
+        'youtubeId', 'title', 'category', 'duration', 'publishedAt',
+        'description', 'published', 'authorId', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'youtubeId', 'title', 'category', 'duration', 'publishedAt',
+        'description', 'published', 'authorId', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidString(data.youtubeId, 11, 32) &&
+      isValidString(data.title, 1, 200) &&
+      isValidString(data.category, 1, 80) &&
+      isValidString(data.duration, 1, 20) &&
+      isValidString(data.publishedAt, 1, 60) &&
+      isValidString(data.description, 1, 1000) &&
+      data.published is bool &&
+      isValidString(data.authorId, 1, 128) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Site profile configuration (single public document: profile)
+    match /site_config/{configId} {
+      allow get: if configId == 'profile';
+      allow list: if false;
+      allow create: if isAdmin() && configId == 'profile' && isValidSiteProfile(incoming());
+      allow update: if isAdmin() && configId == 'profile' && isValidSiteProfile(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'brand', 'ownerName', 'role', 'headline', 'bio',
+          'location', 'repoUrl', 'heroImage', 'githubUrl',
+          'youtubeUrl', 'facebookUrl', 'contactEmail', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Products collection
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (existing().published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create: if isAdmin() && isValidId(productId) && isValidProduct(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(productId) && isValidProduct(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'tagline', 'description', 'category', 'categoryLabel',
+          'year', 'stack', 'imageUrl', 'visualType', 'repoUrl', 'demoUrl',
+          'highlights', 'published', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // Blog posts collection
+    match /posts/{postId} {
+      allow get: if isValidId(postId) && (existing().published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create: if isAdmin() && isValidId(postId) && isValidPost(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(postId) && isValidPost(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'title', 'excerpt', 'category', 'categoryLabel',
+          'publishedAt', 'readingTime', 'coverImage', 'youtubeId',
+          'tags', 'content', 'published', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(postId);
+    }
+
+    // Mobile photos collection
+    match /photos/{photoId} {
+      allow get: if isValidId(photoId) && (existing().published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create: if isAdmin() && isValidId(photoId) && isValidPhoto(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(photoId) && isValidPhoto(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'location', 'capturedAt', 'device', 'focalLength',
+          'aperture', 'shutter', 'iso', 'imageUrl', 'aspect', 'story',
+          'published', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(photoId);
+    }
+
+    // YouTube videos collection
+    match /videos/{videoId} {
+      allow get: if isValidId(videoId) && (existing().published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create: if isAdmin() && isValidId(videoId) && isValidVideo(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(videoId) && isValidVideo(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'youtubeId', 'title', 'category', 'duration', 'publishedAt',
+          'description', 'published', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(videoId);
+    }
+
+    // Admin allowlist docs (read-only from client)
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+  }
+}

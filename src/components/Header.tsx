@@ -1,11 +1,11 @@
-import { Menu, PenSquare, X } from 'lucide-react';
+import { Menu, SlidersHorizontal, X } from 'lucide-react';
 import { useState } from 'react';
 import { NavSection } from '../types';
 
 interface HeaderProps {
+  brand: string;
   activeSection: NavSection;
   onSelectSection: (section: NavSection) => void;
-  onOpenComposer: () => void;
 }
 
 const NAV_ITEMS: { id: NavSection; label: string }[] = [
@@ -13,13 +13,13 @@ const NAV_ITEMS: { id: NavSection; label: string }[] = [
   { id: 'products', label: 'Sản phẩm' },
   { id: 'blog', label: 'Blog' },
   { id: 'media', label: 'Ảnh & Video' },
-  { id: 'architecture', label: 'Kiến trúc' },
+  { id: 'architecture', label: 'GH Pages' },
 ];
 
 export function Header({
+  brand,
   activeSection,
   onSelectSection,
-  onOpenComposer,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -38,7 +38,7 @@ export function Header({
           onClick={() => handleNavigate('overview')}
           className="font-display text-xl font-bold tracking-tight text-[#111315] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2563EB]"
         >
-          CurveCode
+          {brand}
         </button>
 
         {/* Zone 2: 5 concise single-line nav links */}
@@ -75,11 +75,15 @@ export function Header({
         <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
-            onClick={onOpenComposer}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#111315] px-4 py-2 text-xs sm:text-sm font-medium text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 hover:bg-[#2563EB] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+            onClick={() => handleNavigate('admin')}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${
+              activeSection === 'admin'
+                ? 'bg-[#2563EB] text-white'
+                : 'bg-[#111315] text-white hover:bg-[#2563EB]'
+            }`}
           >
-            <PenSquare className="h-4 w-4" aria-hidden="true" />
-            <span>Soạn bài .md</span>
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+            <span>Quản trị CMS</span>
           </button>
 
           <button

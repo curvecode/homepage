@@ -1,10 +1,10 @@
 import { ArrowUpRight, Check, ExternalLink, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { PRODUCTS } from '../data/siteData';
 import { ProductCategory, ProductItem } from '../types';
 import { ProductVisual } from './ProductVisual';
 
 interface ProductsViewProps {
+  products: ProductItem[];
   selectedProduct: ProductItem | null;
   onSelectProduct: (product: ProductItem | null) => void;
 }
@@ -17,6 +17,7 @@ const FILTER_OPTIONS: { id: ProductCategory; label: string }[] = [
 ];
 
 export function ProductsView({
+  products,
   selectedProduct,
   onSelectProduct,
 }: ProductsViewProps) {
@@ -24,8 +25,8 @@ export function ProductsView({
 
   const filteredProducts =
     filter === 'all'
-      ? PRODUCTS
-      : PRODUCTS.filter((item) => item.category === filter);
+      ? products
+      : products.filter((item) => item.category === filter);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {

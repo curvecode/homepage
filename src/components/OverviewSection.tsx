@@ -1,33 +1,42 @@
 import { ArrowRight, BookOpen, Camera, Layers, Play } from 'lucide-react';
 import { useState } from 'react';
 import {
-  MOBILE_PHOTOS,
-  PRODUCTS,
-  PROFILE_INFO,
-  YOUTUBE_VIDEOS,
-} from '../data/siteData';
-import { BlogPost, NavSection, ProductItem } from '../types';
+  BlogPost,
+  NavSection,
+  PhotoItem,
+  ProductItem,
+  SiteProfileData,
+  VideoItem,
+} from '../types';
 import { ProductVisual } from './ProductVisual';
 import { SocialBar } from './SocialBar';
 
 interface OverviewSectionProps {
+  profile: SiteProfileData;
+  products: ProductItem[];
   posts: BlogPost[];
+  photos: PhotoItem[];
+  videos: VideoItem[];
   onNavigate: (section: NavSection) => void;
   onSelectPost: (post: BlogPost) => void;
   onSelectProduct: (product: ProductItem) => void;
 }
 
 export function OverviewSection({
+  profile,
+  products,
   posts,
+  photos,
+  videos,
   onNavigate,
   onSelectPost,
   onSelectProduct,
 }: OverviewSectionProps) {
   const [heroError, setHeroError] = useState(false);
-  const featuredProducts = PRODUCTS.slice(0, 2);
+  const featuredProducts = products.slice(0, 2);
   const latestPosts = posts.slice(0, 3);
-  const previewPhotos = MOBILE_PHOTOS.slice(0, 3);
-  const featuredVideo = YOUTUBE_VIDEOS[0];
+  const previewPhotos = photos.slice(0, 3);
+  const featuredVideo = videos[0];
 
   return (
     <div className="space-y-20 pb-16">
@@ -38,15 +47,15 @@ export function OverviewSection({
           <div className="flex flex-col justify-between lg:col-span-7">
             <div className="space-y-6">
               <p className="text-sm font-medium text-[#2563EB]">
-                {PROFILE_INFO.role}
+                {profile.role}
               </p>
 
               <h1 className="font-display text-4xl font-bold tracking-tight text-[#111315] text-balance sm:text-5xl lg:text-[3.35rem] lg:leading-[1.08]">
-                {PROFILE_INFO.headline}
+                {profile.headline}
               </h1>
 
               <p className="max-w-2xl text-base leading-relaxed text-zinc-600 sm:text-[17px]">
-                {PROFILE_INFO.bio}
+                {profile.bio}
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -64,7 +73,7 @@ export function OverviewSection({
                   onClick={() => onNavigate('architecture')}
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-300 bg-white px-5 py-2.5 text-sm font-medium text-[#111315] cursor-pointer transition-colors duration-150 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
                 >
-                  <span>Lộ trình nâng cấp Jekyll</span>
+                  <span>Hướng dẫn Deploy GH Pages</span>
                 </button>
               </div>
             </div>
@@ -73,7 +82,7 @@ export function OverviewSection({
               <p className="mb-3 text-xs font-medium text-zinc-500">
                 Kết nối trực tiếp qua các nền tảng
               </p>
-              <SocialBar />
+              <SocialBar profile={profile} />
             </div>
           </div>
 
@@ -82,20 +91,22 @@ export function OverviewSection({
             <div className="relative h-full min-h-[300px] overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-100">
               {!heroError ? (
                 <img
-                  src={PROFILE_INFO.heroImage}
-                  alt="Góc làm việc tối giản của CurveCode"
+                  src={profile.heroImage}
+                  alt={`Góc làm việc của ${profile.brand}`}
                   referrerPolicy="no-referrer"
                   onError={() => setHeroError(true)}
                   className="h-full w-full object-cover"
                 />
               ) : (
                 <div className="flex h-full min-h-[300px] items-center justify-center bg-zinc-900 p-8 text-center text-white">
-                  <span className="font-display text-lg">CurveCode Studio</span>
+                  <span className="font-display text-lg">
+                    {profile.brand} Studio
+                  </span>
                 </div>
               )}
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-5 text-white">
                 <p className="text-xs text-zinc-200">
-                  curvecode.github.io · Xây dựng cho GitHub Pages
+                  curvecode.github.io · Kết nối Firebase CMS & GitHub Pages
                 </p>
                 <p className="mt-0.5 text-sm font-medium">
                   Sản phẩm phần mềm, bài viết Markdown & Nhật ký ảnh
@@ -109,7 +120,7 @@ export function OverviewSection({
         <div className="mt-10 grid grid-cols-2 gap-4 border-y border-zinc-200 py-6 lg:grid-cols-4 lg:gap-8">
           <div>
             <div className="font-display text-2xl font-bold text-[#111315] tabular-nums">
-              {PRODUCTS.length}
+              {products.length}
             </div>
             <div className="mt-1 text-sm text-zinc-500">
               Sản phẩm & tiện ích công khai
@@ -125,7 +136,7 @@ export function OverviewSection({
           </div>
           <div>
             <div className="font-display text-2xl font-bold text-[#111315] tabular-nums">
-              {MOBILE_PHOTOS.length}
+              {photos.length}
             </div>
             <div className="mt-1 text-sm text-zinc-500">
               Khung ảnh chụp bằng điện thoại
@@ -133,10 +144,10 @@ export function OverviewSection({
           </div>
           <div>
             <div className="font-display text-2xl font-bold text-[#111315] tabular-nums">
-              100% Tĩnh
+              Firebase CMS
             </div>
             <div className="mt-1 text-sm text-zinc-500">
-              Chạy mượt trên nhánh gh-pages
+              Sửa bài trực tiếp, deploy tĩnh
             </div>
           </div>
         </div>
@@ -299,51 +310,53 @@ export function OverviewSection({
           </div>
         </div>
 
-        <div className="flex flex-col justify-between space-y-4 lg:col-span-5">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-2xl font-bold tracking-tight text-[#111315]">
-              Video YouTube mới
-            </h2>
-            <button
-              type="button"
-              onClick={() => onNavigate('media')}
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-[#2563EB] cursor-pointer hover:underline underline-offset-4"
-            >
-              <Play className="h-4 w-4" aria-hidden="true" />
-              <span>Xem tất cả</span>
-            </button>
-          </div>
-          <div className="flex flex-1 flex-col justify-between rounded-2xl border border-zinc-200 bg-white p-5">
-            <div>
-              <div className="aspect-video overflow-hidden rounded-xl bg-zinc-900">
-                <iframe
-                  title={featuredVideo.title}
-                  src={`https://www.youtube-nocookie.com/embed/${featuredVideo.youtubeId}`}
-                  loading="lazy"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                  className="h-full w-full border-0"
-                />
-              </div>
-              <div className="mt-4 flex items-center gap-2 text-xs text-zinc-500">
-                <span>{featuredVideo.category}</span>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">{featuredVideo.duration}</span>
-              </div>
-              <h3 className="mt-1.5 font-display text-lg font-semibold text-[#111315]">
-                {featuredVideo.title}
-              </h3>
+        {featuredVideo && (
+          <div className="flex flex-col justify-between space-y-4 lg:col-span-5">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-2xl font-bold tracking-tight text-[#111315]">
+                Video YouTube mới
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('media')}
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-[#2563EB] cursor-pointer hover:underline underline-offset-4"
+              >
+                <Play className="h-4 w-4" aria-hidden="true" />
+                <span>Xem tất cả</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('architecture')}
-              className="mt-4 inline-flex items-center gap-2 text-xs font-medium text-zinc-600 cursor-pointer hover:text-[#2563EB]"
-            >
-              <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Xem hướng dẫn cấu trúc repo cho curvecode.github.io →</span>
-            </button>
+            <div className="flex flex-1 flex-col justify-between rounded-2xl border border-zinc-200 bg-white p-5">
+              <div>
+                <div className="aspect-video overflow-hidden rounded-xl bg-zinc-900">
+                  <iframe
+                    title={featuredVideo.title}
+                    src={`https://www.youtube-nocookie.com/embed/${featuredVideo.youtubeId}`}
+                    loading="lazy"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    className="h-full w-full border-0"
+                  />
+                </div>
+                <div className="mt-4 flex items-center gap-2 text-xs text-zinc-500">
+                  <span>{featuredVideo.category}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">{featuredVideo.duration}</span>
+                </div>
+                <h3 className="mt-1.5 font-display text-lg font-semibold text-[#111315]">
+                  {featuredVideo.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('architecture')}
+                className="mt-4 inline-flex items-center gap-2 text-xs font-medium text-zinc-600 cursor-pointer hover:text-[#2563EB]"
+              >
+                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Xem cách deploy an toàn lên curvecode.github.io →</span>
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </section>
     </div>
   );

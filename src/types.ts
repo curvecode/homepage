@@ -1,4 +1,25 @@
-export type NavSection = 'overview' | 'products' | 'blog' | 'media' | 'architecture';
+export type NavSection =
+  | 'overview'
+  | 'products'
+  | 'blog'
+  | 'media'
+  | 'architecture'
+  | 'admin';
+
+export interface SiteProfileData {
+  brand: string;
+  ownerName: string;
+  role: string;
+  headline: string;
+  bio: string;
+  location: string;
+  repoUrl: string;
+  heroImage: string;
+  githubUrl: string;
+  youtubeUrl: string;
+  facebookUrl: string;
+  contactEmail: string;
+}
 
 export type ProductCategory = 'all' | 'devtools' | 'web' | 'utility';
 
@@ -16,6 +37,8 @@ export interface ProductItem {
   repoUrl: string;
   demoUrl?: string;
   highlights: string[];
+  published?: boolean;
+  authorId?: string;
 }
 
 export type BlogCategory = 'all' | 'computer-science' | 'cooking';
@@ -33,6 +56,8 @@ export interface BlogPost {
   youtubeId?: string;
   tags: string[];
   content: string;
+  published?: boolean;
+  authorId?: string;
   isUserCreated?: boolean;
 }
 
@@ -49,6 +74,8 @@ export interface PhotoItem {
   imageUrl: string;
   aspect: 'portrait' | 'landscape';
   story: string;
+  published?: boolean;
+  authorId?: string;
 }
 
 export interface VideoItem {
@@ -59,6 +86,8 @@ export interface VideoItem {
   duration: string;
   publishedAt: string;
   description: string;
+  published?: boolean;
+  authorId?: string;
 }
 
 export interface SocialLink {

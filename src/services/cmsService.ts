@@ -1,0 +1,507 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import {
+  INITIAL_BLOG_POSTS,
+  MOBILE_PHOTOS,
+  PRODUCTS,
+  PROFILE_INFO,
+  SOCIAL_LINKS,
+  YOUTUBE_VIDEOS,
+} from '../data/siteData';
+import { OperationType, db, handleFirestoreError } from '../firebase';
+import {
+  BlogPost,
+  PhotoItem,
+  ProductItem,
+  SiteProfileData,
+  VideoItem,
+} from '../types';
+import { slugifyVietnamese } from '../utils/markdownExport';
+
+export const DEFAULT_SITE_PROFILE: SiteProfileData = {
+  brand: PROFILE_INFO.brand,
+  ownerName: PROFILE_INFO.ownerName,
+  role: PROFILE_INFO.role,
+  headline: PROFILE_INFO.headline,
+  bio: PROFILE_INFO.bio,
+  location: PROFILE_INFO.location,
+  repoUrl: PROFILE_INFO.repoUrl,
+  heroImage: PROFILE_INFO.heroImage,
+  githubUrl:
+    SOCIAL_LINKS.find((s) => s.platform === 'github')?.url ||
+    'https://github.com/curvecode',
+  youtubeUrl:
+    SOCIAL_LINKS.find((s) => s.platform === 'youtube')?.url ||
+    'https://youtube.com/@curvecode',
+  facebookUrl:
+    SOCIAL_LINKS.find((s) => s.platform === 'facebook')?.url ||
+    'https://facebook.com/curvecode',
+  contactEmail: 'curvecode@gmail.com',
+};
+
+function clampStr(val: string | undefined, max: number): string {
+  return (val ?? '').trim().slice(0, max);
+}
+
+function clampList(list: string[], maxItems: number, maxItemLen = 180): string[] {
+  return list
+    .map((item) => item.trim().slice(0, maxItemLen))
+    .filter(Boolean)
+    .slice(0, maxItems);
+}
+
+function sanitizeDocId(rawId: string, fallbackPrefix: string): string {
+  const cleaned = rawId
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 120);
+  return cleaned || `${fallbackPrefix}-${Date.now()}`;
+}
+
+export async function fetchSiteProfile(): Promise<SiteProfileData | null> {
+  const path = 'site_config/profile';
+  try {
+    const snap = await getDoc(doc(db, 'site_config', 'profile'));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    return {
+      brand: d.brand || DEFAULT_SITE_PROFILE.brand,
+      ownerName: d.ownerName || DEFAULT_SITE_PROFILE.ownerName,
+      role: d.role || DEFAULT_SITE_PROFILE.role,
+      headline: d.headline || DEFAULT_SITE_PROFILE.headline,
+      bio: d.bio || DEFAULT_SITE_PROFILE.bio,
+      location: d.location || DEFAULT_SITE_PROFILE.location,
+      repoUrl: d.repoUrl || DEFAULT_SITE_PROFILE.repoUrl,
+      heroImage: d.heroImage || DEFAULT_SITE_PROFILE.heroImage,
+      githubUrl: d.githubUrl ?? DEFAULT_SITE_PROFILE.githubUrl,
+      youtubeUrl: d.youtubeUrl ?? DEFAULT_SITE_PROFILE.youtubeUrl,
+      facebookUrl: d.facebookUrl ?? DEFAULT_SITE_PROFILE.facebookUrl,
+      contactEmail: d.contactEmail ?? DEFAULT_SITE_PROFILE.contactEmail,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveSiteProfile(
+  profile: SiteProfileData,
+  uid: string,
+): Promise<void> {
+  const path = 'site_config/profile';
+  const ref = doc(db, 'site_config', 'profile');
+  const payload = {
+    brand: clampStr(profile.brand, 60) || 'CurveCode',
+    ownerName: clampStr(profile.ownerName, 80) || 'CurveCode',
+    role: clampStr(profile.role, 120) || 'Kỹ sư phần mềm',
+    headline: clampStr(profile.headline, 240) || DEFAULT_SITE_PROFILE.headline,
+    bio: clampStr(profile.bio, 1000) || DEFAULT_SITE_PROFILE.bio,
+    location: clampStr(profile.location, 100) || 'Việt Nam',
+    repoUrl: clampStr(profile.repoUrl, 300) || DEFAULT_SITE_PROFILE.repoUrl,
+    heroImage: clampStr(profile.heroImage, 500) || DEFAULT_SITE_PROFILE.heroImage,
+    githubUrl: clampStr(profile.githubUrl, 300),
+    youtubeUrl: clampStr(profile.youtubeUrl, 300),
+    facebookUrl: clampStr(profile.facebookUrl, 300),
+    contactEmail: clampStr(profile.contactEmail, 160),
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      await updateDoc(ref, payload);
+    } else {
+      await setDoc(ref, payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchProducts(
+  includeDrafts: boolean,
+): Promise<ProductItem[] | null> {
+  const path = 'products';
+  try {
+    const colRef = collection(db, 'products');
+    const q = includeDrafts
+      ? query(colRef, limit(50))
+      : query(colRef, where('published', '==', true), limit(50));
+    const snap = await getDocs(q);
+    if (snap.empty) return null;
+    return snap.docs.map((docSnap) => {
+      const d = docSnap.data();
+      return {
+        id: docSnap.id,
+        name: d.name,
+        tagline: d.tagline,
+        description: d.description,
+        category: d.category,
+        categoryLabel: d.categoryLabel,
+        year: d.year,
+        stack: Array.isArray(d.stack) ? d.stack : [],
+        imageUrl: d.imageUrl || undefined,
+        visualType: d.visualType || 'architecture',
+        repoUrl: d.repoUrl,
+        demoUrl: d.demoUrl || undefined,
+        highlights: Array.isArray(d.highlights) ? d.highlights : [],
+        published: d.published !== false,
+        authorId: d.authorId,
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveProduct(
+  product: ProductItem,
+  uid: string,
+  isNew: boolean,
+): Promise<string> {
+  const docId = sanitizeDocId(product.id || product.name, 'product');
+  const path = `products/${docId}`;
+  const ref = doc(db, 'products', docId);
+  const categoryLabelMap: Record<ProductItem['category'], string> = {
+    devtools: 'Công cụ Dev',
+    web: 'Web & Blog',
+    utility: 'Tiện ích',
+  };
+
+  const baseFields: Record<string, unknown> = {
+    name: clampStr(product.name, 120),
+    tagline: clampStr(product.tagline, 280),
+    description: clampStr(product.description, 2500),
+    category: product.category,
+    categoryLabel:
+      clampStr(product.categoryLabel, 60) || categoryLabelMap[product.category],
+    year: clampStr(product.year, 10) || '2026',
+    stack: clampList(product.stack, 8, 40),
+    visualType: product.visualType,
+    repoUrl: clampStr(product.repoUrl, 300),
+    highlights: clampList(product.highlights, 8, 240),
+    published: product.published !== false,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (product.imageUrl?.trim()) {
+    baseFields.imageUrl = clampStr(product.imageUrl, 500);
+  }
+  if (product.demoUrl?.trim()) {
+    baseFields.demoUrl = clampStr(product.demoUrl, 300);
+  }
+
+  try {
+    if (isNew) {
+      await setDoc(ref, {
+        ...baseFields,
+        authorId: uid,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, baseFields);
+    }
+    return docId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function removeProduct(id: string): Promise<void> {
+  const path = `products/${id}`;
+  try {
+    await deleteDoc(doc(db, 'products', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchPosts(
+  includeDrafts: boolean,
+): Promise<BlogPost[] | null> {
+  const path = 'posts';
+  try {
+    const colRef = collection(db, 'posts');
+    const q = includeDrafts
+      ? query(colRef, limit(50))
+      : query(colRef, where('published', '==', true), limit(50));
+    const snap = await getDocs(q);
+    if (snap.empty) return null;
+    return snap.docs.map((docSnap) => {
+      const d = docSnap.data();
+      return {
+        id: docSnap.id,
+        slug: d.slug || docSnap.id,
+        title: d.title,
+        excerpt: d.excerpt,
+        category: d.category,
+        categoryLabel: d.categoryLabel,
+        publishedAt: d.publishedAt,
+        readingTime: d.readingTime,
+        coverImage: d.coverImage || undefined,
+        youtubeId: d.youtubeId || undefined,
+        tags: Array.isArray(d.tags) ? d.tags : [],
+        content: d.content,
+        published: d.published !== false,
+        authorId: d.authorId,
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function savePost(
+  post: BlogPost,
+  uid: string,
+  isNew: boolean,
+): Promise<string> {
+  const slug =
+    (post.slug || slugifyVietnamese(post.title))
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 160) || `post-${Date.now()}`;
+  const docId = sanitizeDocId(post.id || slug, 'post');
+  const path = `posts/${docId}`;
+  const ref = doc(db, 'posts', docId);
+
+  const baseFields: Record<string, unknown> = {
+    slug,
+    title: clampStr(post.title, 240),
+    excerpt: clampStr(post.excerpt, 600),
+    category: post.category,
+    categoryLabel:
+      post.category === 'computer-science'
+        ? 'Kiến thức máy tính'
+        : 'Công thức nấu ăn',
+    publishedAt: clampStr(post.publishedAt, 60) || 'Hôm nay',
+    readingTime: clampStr(post.readingTime, 40) || '3 phút đọc',
+    tags: clampList(post.tags, 10, 40),
+    content: clampStr(post.content, 80000),
+    published: post.published !== false,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (post.coverImage?.trim()) {
+    baseFields.coverImage = clampStr(post.coverImage, 500);
+  }
+  if (post.youtubeId?.trim()) {
+    baseFields.youtubeId = clampStr(post.youtubeId, 32);
+  }
+
+  try {
+    if (isNew) {
+      await setDoc(ref, {
+        ...baseFields,
+        authorId: uid,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, baseFields);
+    }
+    return docId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function removePost(id: string): Promise<void> {
+  const path = `posts/${id}`;
+  try {
+    await deleteDoc(doc(db, 'posts', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchPhotos(
+  includeDrafts: boolean,
+): Promise<PhotoItem[] | null> {
+  const path = 'photos';
+  try {
+    const colRef = collection(db, 'photos');
+    const q = includeDrafts
+      ? query(colRef, limit(50))
+      : query(colRef, where('published', '==', true), limit(50));
+    const snap = await getDocs(q);
+    if (snap.empty) return null;
+    return snap.docs.map((docSnap) => {
+      const d = docSnap.data();
+      return {
+        id: docSnap.id,
+        title: d.title,
+        location: d.location,
+        capturedAt: d.capturedAt,
+        device: d.device,
+        focalLength: d.focalLength,
+        aperture: d.aperture,
+        shutter: d.shutter,
+        iso: d.iso,
+        imageUrl: d.imageUrl,
+        aspect: d.aspect === 'portrait' ? 'portrait' : 'landscape',
+        story: d.story,
+        published: d.published !== false,
+        authorId: d.authorId,
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function savePhoto(
+  photo: PhotoItem,
+  uid: string,
+  isNew: boolean,
+): Promise<string> {
+  const docId = sanitizeDocId(photo.id || photo.title, 'photo');
+  const path = `photos/${docId}`;
+  const ref = doc(db, 'photos', docId);
+
+  const baseFields = {
+    title: clampStr(photo.title, 160),
+    location: clampStr(photo.location, 140),
+    capturedAt: clampStr(photo.capturedAt, 60),
+    device: clampStr(photo.device, 120),
+    focalLength: clampStr(photo.focalLength, 30),
+    aperture: clampStr(photo.aperture, 30),
+    shutter: clampStr(photo.shutter, 30),
+    iso: clampStr(photo.iso, 30),
+    imageUrl: clampStr(photo.imageUrl, 500),
+    aspect: photo.aspect,
+    story: clampStr(photo.story, 1200),
+    published: photo.published !== false,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (isNew) {
+      await setDoc(ref, {
+        ...baseFields,
+        authorId: uid,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, baseFields);
+    }
+    return docId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function removePhoto(id: string): Promise<void> {
+  const path = `photos/${id}`;
+  try {
+    await deleteDoc(doc(db, 'photos', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchVideos(
+  includeDrafts: boolean,
+): Promise<VideoItem[] | null> {
+  const path = 'videos';
+  try {
+    const colRef = collection(db, 'videos');
+    const q = includeDrafts
+      ? query(colRef, limit(50))
+      : query(colRef, where('published', '==', true), limit(50));
+    const snap = await getDocs(q);
+    if (snap.empty) return null;
+    return snap.docs.map((docSnap) => {
+      const d = docSnap.data();
+      return {
+        id: docSnap.id,
+        youtubeId: d.youtubeId,
+        title: d.title,
+        category: d.category,
+        duration: d.duration,
+        publishedAt: d.publishedAt,
+        description: d.description,
+        published: d.published !== false,
+        authorId: d.authorId,
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveVideo(
+  video: VideoItem,
+  uid: string,
+  isNew: boolean,
+): Promise<string> {
+  const docId = sanitizeDocId(video.id || video.youtubeId, 'video');
+  const path = `videos/${docId}`;
+  const ref = doc(db, 'videos', docId);
+
+  const baseFields = {
+    youtubeId: clampStr(video.youtubeId, 32),
+    title: clampStr(video.title, 200),
+    category: clampStr(video.category, 80),
+    duration: clampStr(video.duration, 20),
+    publishedAt: clampStr(video.publishedAt, 60),
+    description: clampStr(video.description, 1000),
+    published: video.published !== false,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (isNew) {
+      await setDoc(ref, {
+        ...baseFields,
+        authorId: uid,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, baseFields);
+    }
+    return docId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function removeVideo(id: string): Promise<void> {
+  const path = `videos/${id}`;
+  try {
+    await deleteDoc(doc(db, 'videos', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function seedStarterContentToFirestore(uid: string): Promise<void> {
+  await saveSiteProfile(DEFAULT_SITE_PROFILE, uid);
+
+  for (const product of PRODUCTS) {
+    await saveProduct({ ...product, published: true }, uid, true);
+  }
+  for (const post of INITIAL_BLOG_POSTS) {
+    await savePost({ ...post, published: true }, uid, true);
+  }
+  for (const photo of MOBILE_PHOTOS) {
+    await savePhoto({ ...photo, published: true }, uid, true);
+  }
+  for (const video of YOUTUBE_VIDEOS) {
+    await saveVideo({ ...video, published: true }, uid, true);
+  }
+}

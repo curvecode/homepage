@@ -1,0 +1,203 @@
+{
+  "entities": {
+    "SiteProfile": {
+      "title": "SiteProfile",
+      "description": "Public homepage profile, bio, hero image, and social channel URLs for curvecode.github.io.",
+      "type": "object",
+      "properties": {
+        "brand": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "headline": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "bio": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "location": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "repoUrl": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "heroImage": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "githubUrl": { "type": "string", "maxLength": 300 },
+        "youtubeUrl": { "type": "string", "maxLength": 300 },
+        "facebookUrl": { "type": "string", "maxLength": 300 },
+        "contactEmail": { "type": "string", "maxLength": 160 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "brand",
+        "ownerName",
+        "role",
+        "headline",
+        "bio",
+        "location",
+        "repoUrl",
+        "heroImage",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Software project or tool showcased on the portfolio.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tagline": { "type": "string", "minLength": 1, "maxLength": 280 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 2500 },
+        "category": { "type": "string", "enum": ["devtools", "web", "utility"] },
+        "categoryLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "year": { "type": "string", "minLength": 4, "maxLength": 10 },
+        "stack": { "type": "array" },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "visualType": { "type": "string", "enum": ["image", "architecture", "keyboard", "camera"] },
+        "repoUrl": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "demoUrl": { "type": "string", "maxLength": 300 },
+        "highlights": { "type": "array" },
+        "published": { "type": "boolean" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "tagline",
+        "description",
+        "category",
+        "categoryLabel",
+        "year",
+        "stack",
+        "visualType",
+        "repoUrl",
+        "highlights",
+        "published",
+        "authorId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BlogPost": {
+      "title": "BlogPost",
+      "description": "Markdown blog article for Computer Science or Cooking Recipes.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "^[a-z0-9-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "excerpt": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "category": { "type": "string", "enum": ["computer-science", "cooking"] },
+        "categoryLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "publishedAt": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "readingTime": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "coverImage": { "type": "string", "maxLength": 500 },
+        "youtubeId": { "type": "string", "maxLength": 32 },
+        "tags": { "type": "array" },
+        "content": { "type": "string", "minLength": 1, "maxLength": 80000 },
+        "published": { "type": "boolean" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "slug",
+        "title",
+        "excerpt",
+        "category",
+        "categoryLabel",
+        "publishedAt",
+        "readingTime",
+        "tags",
+        "content",
+        "published",
+        "authorId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MobilePhoto": {
+      "title": "MobilePhoto",
+      "description": "Mobile photography entry with EXIF metadata.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "location": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "capturedAt": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "device": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "focalLength": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "aperture": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "shutter": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "iso": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "imageUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "aspect": { "type": "string", "enum": ["portrait", "landscape"] },
+        "story": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "published": { "type": "boolean" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "location",
+        "capturedAt",
+        "device",
+        "focalLength",
+        "aperture",
+        "shutter",
+        "iso",
+        "imageUrl",
+        "aspect",
+        "story",
+        "published",
+        "authorId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "YoutubeVideo": {
+      "title": "YoutubeVideo",
+      "description": "Curated YouTube video embed entry.",
+      "type": "object",
+      "properties": {
+        "youtubeId": { "type": "string", "minLength": 11, "maxLength": 32 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "duration": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "publishedAt": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "published": { "type": "boolean" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "youtubeId",
+        "title",
+        "category",
+        "duration",
+        "publishedAt",
+        "description",
+        "published",
+        "authorId",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/site_config/{configId}": {
+      "schema": { "$ref": "#/entities/SiteProfile" },
+      "description": "Global site profile and social links configuration (document id: profile)."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Published and draft software products."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/BlogPost" },
+      "description": "Markdown blog posts covering computer science and cooking recipes."
+    },
+    "/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/MobilePhoto" },
+      "description": "Mobile photography gallery items with EXIF metadata."
+    },
+    "/videos/{videoId}": {
+      "schema": { "$ref": "#/entities/YoutubeVideo" },
+      "description": "Embedded YouTube video items."
+    }
+  }
+}
