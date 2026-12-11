@@ -69,7 +69,7 @@ Trang web cá nhân tĩnh được xây dựng cho hệ sinh thái GitHub Pages 
 
 ```bash
 # 1. Cài đặt các gói phụ thuộc
-npm install
+npm install --legacy-peer-deps
 
 # 2. Chạy dev server tại http://localhost:3000
 npm run dev

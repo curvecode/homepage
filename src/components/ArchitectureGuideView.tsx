@@ -37,7 +37,7 @@ jobs:
           node-version: "22"
       - id: pages
         uses: actions/configure-pages@v5
-      - run: npm install
+      - run: npm install --legacy-peer-deps
       - env:
           VITE_BASE_PATH: \${{ steps.pages.outputs.base_path }}/
         run: npm run build
