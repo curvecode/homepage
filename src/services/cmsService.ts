@@ -205,7 +205,8 @@ export async function saveProduct(
   }
 
   try {
-    if (isNew) {
+    const existingSnap = isNew ? null : await getDoc(ref);
+    if (isNew || !existingSnap?.exists()) {
       await setDoc(ref, {
         ...baseFields,
         authorId: uid,
@@ -305,7 +306,8 @@ export async function savePost(
   }
 
   try {
-    if (isNew) {
+    const existingSnap = isNew ? null : await getDoc(ref);
+    if (isNew || !existingSnap?.exists()) {
       await setDoc(ref, {
         ...baseFields,
         authorId: uid,
@@ -390,7 +392,8 @@ export async function savePhoto(
   };
 
   try {
-    if (isNew) {
+    const existingSnap = isNew ? null : await getDoc(ref);
+    if (isNew || !existingSnap?.exists()) {
       await setDoc(ref, {
         ...baseFields,
         authorId: uid,
@@ -455,17 +458,18 @@ export async function saveVideo(
 
   const baseFields = {
     youtubeId: clampStr(video.youtubeId, 32),
-    title: clampStr(video.title, 200),
-    category: clampStr(video.category, 80),
-    duration: clampStr(video.duration, 20),
-    publishedAt: clampStr(video.publishedAt, 60),
+    title: clampStr(video.title, 200) || 'Video YouTube',
+    category: clampStr(video.category, 80) || 'Chung',
+    duration: clampStr(video.duration, 20) || '00:00',
+    publishedAt: clampStr(video.publishedAt, 60) || 'Hôm nay',
     description: clampStr(video.description, 1000),
     published: video.published !== false,
     updatedAt: serverTimestamp(),
   };
 
   try {
-    if (isNew) {
+    const existingSnap = isNew ? null : await getDoc(ref);
+    if (isNew || !existingSnap?.exists()) {
       await setDoc(ref, {
         ...baseFields,
         authorId: uid,
