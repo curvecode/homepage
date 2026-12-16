@@ -3,7 +3,6 @@ export type NavSection =
   | 'products'
   | 'blog'
   | 'media'
-  | 'architecture'
   | 'admin';
 
 export interface SiteProfileData {

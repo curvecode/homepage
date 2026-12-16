@@ -1,7 +1,9 @@
 import { ArrowUpRight, Check, ExternalLink, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ProductCategory, ProductItem } from '../types';
+import { buildShareUrl } from '../utils/shareUrl';
 import { ProductVisual } from './ProductVisual';
+import { CopyLinkButton, ShareBar } from './ShareBar';
 
 interface ProductsViewProps {
   products: ProductItem[];
@@ -120,15 +122,23 @@ export function ProductsView({
                   <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
                 </button>
 
-                <a
-                  href={product.repoUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-zinc-200 px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 hover:text-[#111315]"
-                >
-                  <span>Mã nguồn GitHub</span>
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                </a>
+                <div className="flex flex-wrap items-center gap-2">
+                  <CopyLinkButton
+                    url={buildShareUrl({ product: product.id })}
+                    label="Chia sẻ"
+                    copiedLabel="Đã chép link"
+                  />
+
+                  <a
+                    href={product.repoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-zinc-200 px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 hover:text-[#111315]"
+                  >
+                    <span>Mã nguồn GitHub</span>
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                </div>
               </div>
             </div>
           </article>
@@ -199,6 +209,13 @@ export function ProductsView({
                   ))}
                 </ul>
               </div>
+
+              <ShareBar
+                url={buildShareUrl({ product: selectedProduct.id })}
+                title={selectedProduct.name}
+                summary={selectedProduct.tagline || selectedProduct.description}
+                label="Chia sẻ sản phẩm này"
+              />
 
               <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
                 <button

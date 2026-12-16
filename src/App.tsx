@@ -1,7 +1,6 @@
 import { User, onAuthStateChanged } from 'firebase/auth';
 import { useCallback, useEffect, useState } from 'react';
 import { AdminDashboardView } from './components/AdminDashboardView';
-import { ArchitectureGuideView } from './components/ArchitectureGuideView';
 import { BlogView } from './components/BlogView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Footer } from './components/Footer';
@@ -34,11 +33,24 @@ import {
   SiteProfileData,
   VideoItem,
 } from './types';
+import {
+  DeepLinkTarget,
+  buildSectionPath,
+  parseDeepLinkFromLocation,
+} from './utils/shareUrl';
 
 const CUSTOM_POSTS_STORAGE_KEY = 'curvecode_custom_markdown_posts_v1';
+const DEFAULT_PAGE_TITLE =
+  'CurveCode — Sản phẩm, Blog Markdown & Nhiếp ảnh di động';
 
 export default function App() {
-  const [activeSection, setActiveSection] = useState<NavSection>('overview');
+  const [initialDeepLink] = useState(parseDeepLinkFromLocation);
+  const [activeSection, setActiveSection] = useState<NavSection>(
+    initialDeepLink.section,
+  );
+  const [pendingTarget, setPendingTarget] = useState<DeepLinkTarget | null>(
+    initialDeepLink.target,
+  );
   const [selectedPost, setSelectedPost] = useState<BlogPost | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(
     null,
@@ -59,6 +71,7 @@ export default function App() {
   const [photos, setPhotos] = useState<PhotoItem[]>(MOBILE_PHOTOS);
   const [videos, setVideos] = useState<VideoItem[]>(YOUTUBE_VIDEOS);
   const [hasCloudData, setHasCloudData] = useState(false);
+  const [cloudLoaded, setCloudLoaded] = useState(false);
 
   const [localDraftPosts, setLocalDraftPosts] = useState<BlogPost[]>(() => {
     try {
@@ -131,6 +144,8 @@ export default function App() {
       setHasCloudData(foundAny);
     } catch {
       // Keep fallback starter data if cloud read fails
+    } finally {
+      setCloudLoaded(true);
     }
   }, [isAdmin]);
 
@@ -143,7 +158,80 @@ export default function App() {
     ? [...localDraftPosts, ...cloudPosts]
     : [...localDraftPosts, ...INITIAL_BLOG_POSTS];
 
+  useEffect(() => {
+    if (!pendingTarget) return;
+    if (pendingTarget.type === 'post') {
+      const matched = allPosts.find(
+        (p) => p.slug === pendingTarget.value || p.id === pendingTarget.value,
+      );
+      if (matched) {
+        setSelectedPost(matched);
+        setActiveSection('blog');
+        setPendingTarget(null);
+      } else if (cloudLoaded) {
+        setPendingTarget(null);
+      }
+    } else if (pendingTarget.type === 'product') {
+      const matched = products.find((p) => p.id === pendingTarget.value);
+      if (matched) {
+        setSelectedProduct(matched);
+        setActiveSection('products');
+        setPendingTarget(null);
+      } else if (cloudLoaded) {
+        setPendingTarget(null);
+      }
+    }
+  }, [pendingTarget, allPosts, products, cloudLoaded]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      const parsed = parseDeepLinkFromLocation();
+      setActiveSection(parsed.section);
+      setPendingTarget(parsed.target);
+      if (!parsed.target) {
+        setSelectedPost(null);
+        setSelectedProduct(null);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || pendingTarget) return;
+
+    const nextPath = buildSectionPath(activeSection, {
+      postSlug: activeSection === 'blog' ? selectedPost?.slug : undefined,
+      productId:
+        activeSection === 'products' ? selectedProduct?.id : undefined,
+    });
+
+    const params = new URLSearchParams(window.location.search);
+    params.delete('post');
+    params.delete('product');
+    const nextQuery = params.toString();
+
+    const nextUrl = `${nextPath}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== currentUrl) {
+      window.history.replaceState(null, '', nextUrl);
+    }
+  }, [activeSection, selectedPost, selectedProduct, pendingTarget]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (activeSection === 'blog' && selectedPost) {
+      document.title = `${selectedPost.title} — ${profile.brand}`;
+    } else if (activeSection === 'products' && selectedProduct) {
+      document.title = `${selectedProduct.name} — ${profile.brand}`;
+    } else {
+      document.title = DEFAULT_PAGE_TITLE;
+    }
+  }, [activeSection, selectedPost, selectedProduct, profile.brand]);
+
   const handleSelectSection = (section: NavSection) => {
+    setPendingTarget(null);
     setActiveSection(section);
     if (section !== 'blog') {
       setSelectedPost(null);
@@ -153,19 +241,32 @@ export default function App() {
     }
   };
 
+  const handleSelectPost = (post: BlogPost | null) => {
+    setPendingTarget(null);
+    setSelectedPost(post);
+  };
+
+  const handleSelectProduct = (product: ProductItem | null) => {
+    setPendingTarget(null);
+    setSelectedProduct(product);
+  };
+
   const handleOpenPostFromOverview = (post: BlogPost) => {
+    setPendingTarget(null);
     setSelectedPost(post);
     setActiveSection('blog');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleOpenProductFromOverview = (product: ProductItem) => {
+    setPendingTarget(null);
     setSelectedProduct(product);
     setActiveSection('products');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handlePublishDraft = async (newPost: BlogPost) => {
+    setPendingTarget(null);
     if (isAdmin && user) {
       await savePost({ ...newPost, published: true }, user.uid, true);
       await refreshFromCloud();
@@ -209,7 +310,7 @@ export default function App() {
             <ProductsView
               products={products}
               selectedProduct={selectedProduct}
-              onSelectProduct={setSelectedProduct}
+              onSelectProduct={handleSelectProduct}
             />
           )}
 
@@ -217,7 +318,7 @@ export default function App() {
             <BlogView
               posts={allPosts}
               selectedPost={selectedPost}
-              onSelectPost={setSelectedPost}
+              onSelectPost={handleSelectPost}
               onOpenComposer={() => setComposerOpen(true)}
               onDeletePost={handleDeleteLocalDraft}
             />
@@ -226,8 +327,6 @@ export default function App() {
           {activeSection === 'media' && (
             <MediaGalleryView photos={photos} videos={videos} />
           )}
-
-          {activeSection === 'architecture' && <ArchitectureGuideView />}
 
           {activeSection === 'admin' && (
             <AdminDashboardView

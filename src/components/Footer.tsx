@@ -63,13 +63,6 @@ export function Footer({ profile, onNavigate }: FooterProps) {
             >
               Ảnh & Video
             </button>
-            <button
-              type="button"
-              onClick={() => handleJump('architecture')}
-              className="cursor-pointer hover:text-[#111315]"
-            >
-              Deploy GH Pages
-            </button>
           </div>
           <SocialBar profile={profile} compact />
         </div>

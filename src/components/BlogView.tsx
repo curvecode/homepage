@@ -16,6 +16,8 @@ import {
   downloadPostAsMarkdown,
 } from '../utils/markdownExport';
 import { resolveAssetUrl } from '../utils/assetUrl';
+import { buildShareUrl } from '../utils/shareUrl';
+import { CopyLinkButton, ShareBar } from './ShareBar';
 
 interface BlogViewProps {
   posts: BlogPost[];
@@ -88,6 +90,12 @@ export function BlogView({
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
+            <CopyLinkButton
+              url={buildShareUrl({ post: selectedPost.slug })}
+              label="Chép link"
+              className="min-h-[38px]"
+            />
+
             <button
               type="button"
               onClick={() => handleCopyMarkdown(selectedPost)}
@@ -187,6 +195,15 @@ export function BlogView({
           <ReactMarkdown remarkPlugins={[remarkGfm]}>
             {selectedPost.content}
           </ReactMarkdown>
+        </div>
+
+        <div className="mt-10 border-t border-zinc-200 pt-8">
+          <ShareBar
+            url={buildShareUrl({ post: selectedPost.slug })}
+            title={selectedPost.title}
+            summary={selectedPost.excerpt}
+            label="Chia sẻ bài viết này"
+          />
         </div>
       </article>
     );

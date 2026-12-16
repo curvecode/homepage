@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Camera, Layers, Play } from 'lucide-react';
+import { ArrowRight, BookOpen, Camera, Play } from 'lucide-react';
 import { useState } from 'react';
 import {
   BlogPost,
@@ -69,14 +69,6 @@ export function OverviewSection({
                 >
                   <span>Xem sản phẩm của tôi</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onNavigate('architecture')}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-300 bg-white px-5 py-2.5 text-sm font-medium text-[#111315] cursor-pointer transition-colors duration-150 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
-                >
-                  <span>Hướng dẫn Deploy GH Pages</span>
                 </button>
               </div>
             </div>
@@ -365,14 +357,6 @@ export function OverviewSection({
                   {featuredVideo.title}
                 </h3>
               </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('architecture')}
-                className="mt-4 inline-flex items-center gap-2 text-xs font-medium text-zinc-600 cursor-pointer hover:text-[#2563EB]"
-              >
-                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Xem cách deploy an toàn lên curvecode.github.io →</span>
-              </button>
             </div>
           </div>
         )}

@@ -13,7 +13,6 @@ const NAV_ITEMS: { id: NavSection; label: string }[] = [
   { id: 'products', label: 'Sản phẩm' },
   { id: 'blog', label: 'Blog' },
   { id: 'media', label: 'Ảnh & Video' },
-  { id: 'architecture', label: 'GH Pages' },
 ];
 
 export function Header({
@@ -41,7 +40,7 @@ export function Header({
           {brand}
         </button>
 
-        {/* Zone 2: 5 concise single-line nav links */}
+        {/* Zone 2: Concise single-line nav links */}
         <nav
           aria-label="Điều hướng chính"
           className="hidden md:flex items-center gap-7"
