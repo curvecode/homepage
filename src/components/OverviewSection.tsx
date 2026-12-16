@@ -11,6 +11,7 @@ import {
 import { ProductVisual } from './ProductVisual';
 import { SocialBar } from './SocialBar';
 import { resolveAssetUrl } from '../utils/assetUrl';
+import { isGooglePhotosShareUrl } from '../utils/googlePhotosResolver';
 
 interface OverviewSectionProps {
   profile: SiteProfileData;
@@ -34,6 +35,7 @@ export function OverviewSection({
   onSelectProduct,
 }: OverviewSectionProps) {
   const [heroError, setHeroError] = useState(false);
+  const [failedPhotoIds, setFailedPhotoIds] = useState<Record<string, boolean>>({});
   const featuredProducts = products.slice(0, 2);
   const latestPosts = posts.slice(0, 3);
   const previewPhotos = photos.slice(0, 3);
@@ -285,19 +287,34 @@ export function OverviewSection({
             </button>
           </div>
           <div className="grid grid-cols-3 gap-3">
-            {previewPhotos.map((photo) => (
-              <button
-                key={photo.id}
-                type="button"
-                onClick={() => onNavigate('media')}
-                className="group relative aspect-[3/4] overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100 text-left cursor-pointer"
-              >
-                <img
-                  src={resolveAssetUrl(photo.imageUrl)}
-                  alt={photo.title}
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                />
+            {previewPhotos.map((photo) => {
+              const showFallback =
+                failedPhotoIds[photo.id] || isGooglePhotosShareUrl(photo.imageUrl);
+              return (
+                <button
+                  key={photo.id}
+                  type="button"
+                  onClick={() => onNavigate('media')}
+                  className="group relative aspect-[3/4] overflow-hidden rounded-xl border border-zinc-200 bg-zinc-900 text-left cursor-pointer"
+                >
+                  {!showFallback ? (
+                    <img
+                      src={resolveAssetUrl(photo.imageUrl)}
+                      alt={photo.title}
+                      referrerPolicy="no-referrer"
+                      onError={() =>
+                        setFailedPhotoIds((prev) => ({
+                          ...prev,
+                          [photo.id]: true,
+                        }))
+                      }
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center bg-zinc-900 text-zinc-400">
+                      <Camera className="h-6 w-6" aria-hidden="true" />
+                    </div>
+                  )}
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-3 text-white">
                   <p className="text-xs font-medium line-clamp-1">
                     {photo.title}
@@ -306,8 +323,9 @@ export function OverviewSection({
                     {photo.focalLength} · {photo.aperture}
                   </p>
                 </div>
-              </button>
-            ))}
+                </button>
+              );
+            })}
           </div>
         </div>
 

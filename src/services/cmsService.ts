@@ -110,7 +110,7 @@ export async function saveSiteProfile(
     bio: clampStr(profile.bio, 1000) || DEFAULT_SITE_PROFILE.bio,
     location: clampStr(profile.location, 100) || 'Việt Nam',
     repoUrl: clampStr(profile.repoUrl, 300) || DEFAULT_SITE_PROFILE.repoUrl,
-    heroImage: clampStr(profile.heroImage, 500) || DEFAULT_SITE_PROFILE.heroImage,
+    heroImage: clampStr(profile.heroImage, 1200) || DEFAULT_SITE_PROFILE.heroImage,
     githubUrl: clampStr(profile.githubUrl, 300),
     youtubeUrl: clampStr(profile.youtubeUrl, 300),
     facebookUrl: clampStr(profile.facebookUrl, 300),
@@ -198,7 +198,7 @@ export async function saveProduct(
   };
 
   if (product.imageUrl?.trim()) {
-    baseFields.imageUrl = clampStr(product.imageUrl, 500);
+    baseFields.imageUrl = clampStr(product.imageUrl, 1200);
   }
   if (product.demoUrl?.trim()) {
     baseFields.demoUrl = clampStr(product.demoUrl, 300);
@@ -298,7 +298,7 @@ export async function savePost(
   };
 
   if (post.coverImage?.trim()) {
-    baseFields.coverImage = clampStr(post.coverImage, 500);
+    baseFields.coverImage = clampStr(post.coverImage, 1200);
   }
   if (post.youtubeId?.trim()) {
     baseFields.youtubeId = clampStr(post.youtubeId, 32);
@@ -374,15 +374,15 @@ export async function savePhoto(
   const ref = doc(db, 'photos', docId);
 
   const baseFields = {
-    title: clampStr(photo.title, 160),
-    location: clampStr(photo.location, 140),
-    capturedAt: clampStr(photo.capturedAt, 60),
-    device: clampStr(photo.device, 120),
-    focalLength: clampStr(photo.focalLength, 30),
-    aperture: clampStr(photo.aperture, 30),
-    shutter: clampStr(photo.shutter, 30),
-    iso: clampStr(photo.iso, 30),
-    imageUrl: clampStr(photo.imageUrl, 500),
+    title: clampStr(photo.title, 160) || 'Ảnh điện thoại',
+    location: clampStr(photo.location, 140) || 'Việt Nam',
+    capturedAt: clampStr(photo.capturedAt, 60) || 'Hôm nay',
+    device: clampStr(photo.device, 120) || 'Điện thoại',
+    focalLength: clampStr(photo.focalLength, 30) || '26mm',
+    aperture: clampStr(photo.aperture, 30) || 'f/1.8',
+    shutter: clampStr(photo.shutter, 30) || '1/120s',
+    iso: clampStr(photo.iso, 30) || 'ISO 100',
+    imageUrl: clampStr(photo.imageUrl, 1200),
     aspect: photo.aspect,
     story: clampStr(photo.story, 1200),
     published: photo.published !== false,

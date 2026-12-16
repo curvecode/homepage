@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  ExternalLink,
   Link2,
   MapPin,
   X,
@@ -12,6 +13,7 @@ import { useEffect, useState } from 'react';
 import { PhotoItem, VideoItem } from '../types';
 import { extractYoutubeId } from '../utils/markdownExport';
 import { resolveAssetUrl } from '../utils/assetUrl';
+import { isGooglePhotosShareUrl } from '../utils/googlePhotosResolver';
 
 interface MediaGalleryViewProps {
   photos: PhotoItem[];
@@ -20,6 +22,7 @@ interface MediaGalleryViewProps {
 
 export function MediaGalleryView({ photos, videos }: MediaGalleryViewProps) {
   const [activePhotoIndex, setActivePhotoIndex] = useState<number | null>(null);
+  const [failedPhotoIds, setFailedPhotoIds] = useState<Record<string, boolean>>({});
   const [selectedVideo, setSelectedVideo] = useState<VideoItem | null>(
     videos[0] ?? null,
   );
@@ -109,22 +112,43 @@ export function MediaGalleryView({ photos, videos }: MediaGalleryViewProps) {
 
         {/* Media-First Asymmetric Bento Grid */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {photos.map((photo, index) => (
-            <button
-              key={photo.id}
-              type="button"
-              onClick={() => setActivePhotoIndex(index)}
-              className={`group relative overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-100 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${
-                index === 0 ? 'sm:row-span-2 min-h-[420px]' : 'aspect-[4/3]'
-              }`}
-            >
-              <img
-                src={resolveAssetUrl(photo.imageUrl)}
-                alt={photo.title}
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-              />
-              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-5 text-white">
+          {photos.map((photo, index) => {
+            const showFallback =
+              failedPhotoIds[photo.id] || isGooglePhotosShareUrl(photo.imageUrl);
+            return (
+              <button
+                key={photo.id}
+                type="button"
+                onClick={() => setActivePhotoIndex(index)}
+                className={`group relative overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-900 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${
+                  index === 0 ? 'sm:row-span-2 min-h-[420px]' : 'aspect-[4/3]'
+                }`}
+              >
+                {!showFallback ? (
+                  <img
+                    src={resolveAssetUrl(photo.imageUrl)}
+                    alt={photo.title}
+                    referrerPolicy="no-referrer"
+                    onError={() =>
+                      setFailedPhotoIds((prev) => ({
+                        ...prev,
+                        [photo.id]: true,
+                      }))
+                    }
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                  />
+                ) : (
+                  <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-zinc-800 to-zinc-950 p-6 text-center text-zinc-300">
+                    <Camera className="mb-2 h-7 w-7 text-zinc-400" aria-hidden="true" />
+                    <span className="text-xs font-medium text-zinc-200">
+                      Ảnh chia sẻ qua Google Photos
+                    </span>
+                    <span className="mt-1 text-[11px] text-zinc-400">
+                      Bấm để xem hoặc mở liên kết gốc
+                    </span>
+                  </div>
+                )}
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-5 text-white">
                 <p className="font-display text-base font-semibold">
                   {photo.title}
                 </p>
@@ -135,9 +159,10 @@ export function MediaGalleryView({ photos, videos }: MediaGalleryViewProps) {
                     {photo.focalLength} {photo.aperture} · {photo.iso}
                   </span>
                 </div>
-              </div>
-            </button>
-          ))}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -337,12 +362,40 @@ export function MediaGalleryView({ photos, videos }: MediaGalleryViewProps) {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-center bg-black lg:col-span-8">
-              <img
-                src={resolveAssetUrl(activePhoto.imageUrl)}
-                alt={activePhoto.title}
-                referrerPolicy="no-referrer"
-                className="max-h-[65vh] w-full object-contain lg:max-h-[85vh]"
-              />
+              {!failedPhotoIds[activePhoto.id] &&
+              !isGooglePhotosShareUrl(activePhoto.imageUrl) ? (
+                <img
+                  src={resolveAssetUrl(activePhoto.imageUrl)}
+                  alt={activePhoto.title}
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setFailedPhotoIds((prev) => ({
+                      ...prev,
+                      [activePhoto.id]: true,
+                    }))
+                  }
+                  className="max-h-[65vh] w-full object-contain lg:max-h-[85vh]"
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center p-10 text-center text-zinc-300">
+                  <Camera className="mb-3 h-10 w-10 text-zinc-500" aria-hidden="true" />
+                  <p className="font-display text-lg font-semibold text-white">
+                    {activePhoto.title}
+                  </p>
+                  <p className="mt-1 max-w-sm text-xs text-zinc-400">
+                    Liên kết này trỏ tới trang chia sẻ Google Photos. Nhấn nút bên dưới để mở ảnh gốc trực tiếp.
+                  </p>
+                  <a
+                    href={activePhoto.imageUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
+                  >
+                    <span>Mở ảnh trên Google Photos</span>
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col justify-between p-6 lg:col-span-4">

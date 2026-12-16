@@ -64,7 +64,7 @@ service cloud.firestore {
       isValidString(data.bio, 1, 1000) &&
       isValidString(data.location, 1, 100) &&
       isValidString(data.repoUrl, 1, 300) &&
-      isValidString(data.heroImage, 1, 500) &&
+      isValidString(data.heroImage, 1, 1200) &&
       isOptionalString(data, 'githubUrl', 300) &&
       isOptionalString(data, 'youtubeUrl', 300) &&
       isOptionalString(data, 'facebookUrl', 300) &&
@@ -85,12 +85,12 @@ service cloud.firestore {
       ]) &&
       isValidString(data.name, 1, 120) &&
       isValidString(data.tagline, 1, 280) &&
-      isValidString(data.description, 1, 2500) &&
+      isValidString(data.description, 0, 2500) &&
       data.category in ['devtools', 'web', 'utility'] &&
       isValidString(data.categoryLabel, 1, 60) &&
       isValidString(data.year, 4, 10) &&
       isValidStringList(data.stack, 8) &&
-      isOptionalString(data, 'imageUrl', 500) &&
+      isOptionalString(data, 'imageUrl', 1200) &&
       data.visualType in ['image', 'architecture', 'keyboard', 'camera'] &&
       isValidString(data.repoUrl, 1, 300) &&
       isOptionalString(data, 'demoUrl', 300) &&
@@ -114,12 +114,12 @@ service cloud.firestore {
       isValidString(data.slug, 1, 160) &&
       data.slug.matches('^[a-z0-9-]+$') &&
       isValidString(data.title, 1, 240) &&
-      isValidString(data.excerpt, 1, 600) &&
+      isValidString(data.excerpt, 0, 600) &&
       data.category in ['computer-science', 'cooking'] &&
       isValidString(data.categoryLabel, 1, 80) &&
       isValidString(data.publishedAt, 1, 60) &&
       isValidString(data.readingTime, 1, 40) &&
-      isOptionalString(data, 'coverImage', 500) &&
+      isOptionalString(data, 'coverImage', 1200) &&
       isOptionalString(data, 'youtubeId', 32) &&
       isValidStringList(data.tags, 10) &&
       isValidString(data.content, 1, 80000) &&
@@ -147,9 +147,9 @@ service cloud.firestore {
       isValidString(data.aperture, 1, 30) &&
       isValidString(data.shutter, 1, 30) &&
       isValidString(data.iso, 1, 30) &&
-      isValidString(data.imageUrl, 1, 500) &&
+      isValidString(data.imageUrl, 1, 1200) &&
       data.aspect in ['portrait', 'landscape'] &&
-      isValidString(data.story, 1, 1200) &&
+      isValidString(data.story, 0, 1200) &&
       data.published is bool &&
       isValidString(data.authorId, 1, 128) &&
       data.createdAt is timestamp &&
@@ -169,7 +169,7 @@ service cloud.firestore {
       isValidString(data.category, 1, 80) &&
       isValidString(data.duration, 1, 20) &&
       isValidString(data.publishedAt, 1, 60) &&
-      isValidString(data.description, 1, 1000) &&
+      isValidString(data.description, 0, 1000) &&
       data.published is bool &&
       isValidString(data.authorId, 1, 128) &&
       data.createdAt is timestamp &&

@@ -40,6 +40,10 @@ import {
   slugifyVietnamese,
 } from '../utils/markdownExport';
 import { resolveAssetUrl } from '../utils/assetUrl';
+import {
+  isGooglePhotosShareUrl,
+  resolveGooglePhotosImageUrl,
+} from '../utils/googlePhotosResolver';
 
 interface AdminDashboardViewProps {
   user: User | null;
@@ -96,6 +100,8 @@ export function AdminDashboardView({
   const [editingPhotoId, setEditingPhotoId] = useState<string | null>(null);
   const [isNewPhoto, setIsNewPhoto] = useState(false);
   const [photoForm, setPhotoForm] = useState<PhotoItem | null>(null);
+  const [resolvingPhoto, setResolvingPhoto] = useState(false);
+  const [photoResolveHint, setPhotoResolveHint] = useState('');
 
   // Video form state
   const [editingVideoId, setEditingVideoId] = useState<string | null>(null);
@@ -353,6 +359,27 @@ export function AdminDashboardView({
     });
   };
 
+  const handleResolveGooglePhoto = async () => {
+    if (!photoForm || !isGooglePhotosShareUrl(photoForm.imageUrl)) return;
+    setResolvingPhoto(true);
+    setPhotoResolveHint('');
+    setErrorMessage('');
+    const result = await resolveGooglePhotosImageUrl(photoForm.imageUrl);
+    setResolvingPhoto(false);
+    if (result.resolved && result.imageUrl) {
+      setPhotoForm((prev) =>
+        prev ? { ...prev, imageUrl: result.imageUrl! } : prev,
+      );
+      setPhotoResolveHint(
+        'Đã tự động trích xuất link ảnh trực tiếp từ Google Photos.',
+      );
+    } else {
+      setPhotoResolveHint(
+        'Không thể tự trích xuất từ link chia sẻ này. Bạn vẫn có thể lưu link hoặc dùng Chuột phải → Sao chép địa chỉ hình ảnh trên Google Photos.',
+      );
+    }
+  };
+
   const handleSavePhoto = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !photoForm) return;
@@ -362,10 +389,22 @@ export function AdminDashboardView({
     }
     setBusy(true);
     setErrorMessage('');
+    setPhotoResolveHint('');
     try {
+      let finalImageUrl = photoForm.imageUrl.trim();
+      if (isGooglePhotosShareUrl(finalImageUrl)) {
+        setResolvingPhoto(true);
+        const resolved = await resolveGooglePhotosImageUrl(finalImageUrl);
+        setResolvingPhoto(false);
+        if (resolved.resolved && resolved.imageUrl) {
+          finalImageUrl = resolved.imageUrl;
+        }
+      }
+
       await savePhoto(
         {
           ...photoForm,
+          imageUrl: finalImageUrl,
           id: isNewPhoto ? slugifyVietnamese(photoForm.title) : photoForm.id,
         },
         user.uid,
@@ -376,6 +415,7 @@ export function AdminDashboardView({
       setPhotoForm(null);
       notifySuccess('Đã lưu ảnh lên Firestore.');
     } catch (err) {
+      setResolvingPhoto(false);
       setErrorMessage(
         err instanceof Error ? err.message : 'Lỗi khi lưu ảnh.',
       );
@@ -1310,18 +1350,60 @@ export function AdminDashboardView({
                     className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
                   />
                 </div>
-                <div className="md:col-span-3">
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
-                    Đường dẫn ảnh (URL)
+                <div className="md:col-span-3 space-y-2">
+                  <label className="block text-xs font-medium text-zinc-600">
+                    Đường dẫn ảnh (URL trực tiếp hoặc link chia sẻ Google Photos)
                   </label>
-                  <input
-                    type="text"
-                    value={photoForm.imageUrl}
-                    onChange={(e) =>
-                      setPhotoForm({ ...photoForm, imageUrl: e.target.value })
-                    }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm font-mono"
-                  />
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      type="text"
+                      value={photoForm.imageUrl}
+                      onChange={(e) => {
+                        setPhotoResolveHint('');
+                        setPhotoForm({ ...photoForm, imageUrl: e.target.value });
+                      }}
+                      placeholder="https://photos.app.goo.gl/... hoặc https://lh3.googleusercontent.com/..."
+                      className="h-10 flex-1 rounded-lg border border-zinc-200 px-3 text-sm font-mono focus:border-[#2563EB] focus:outline-none"
+                    />
+                    {isGooglePhotosShareUrl(photoForm.imageUrl) && (
+                      <button
+                        type="button"
+                        disabled={resolvingPhoto}
+                        onClick={handleResolveGooglePhoto}
+                        className="min-h-[40px] rounded-lg border border-[#2563EB] bg-white px-4 py-2 text-xs font-semibold text-[#2563EB] whitespace-nowrap shrink-0 cursor-pointer hover:bg-blue-50 disabled:opacity-50"
+                      >
+                        {resolvingPhoto
+                          ? 'Đang lấy ảnh...'
+                          : 'Lấy link ảnh gốc'}
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-xs text-zinc-500">
+                    Hỗ trợ dán trực tiếp link chia sẻ{' '}
+                    <code className="font-mono text-[11px]">
+                      photos.app.goo.gl/...
+                    </code>{' '}
+                    (hệ thống tự động trích xuất ảnh gốc khi bấm Lưu) hoặc link ảnh trực tiếp.
+                  </p>
+                  {photoResolveHint && (
+                    <p className="text-xs font-medium text-[#2563EB]">
+                      {photoResolveHint}
+                    </p>
+                  )}
+                  {photoForm.imageUrl &&
+                    !isGooglePhotosShareUrl(photoForm.imageUrl) && (
+                      <div className="mt-2 flex items-center gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-2.5">
+                        <img
+                          src={resolveAssetUrl(photoForm.imageUrl)}
+                          alt="Xem trước ảnh"
+                          referrerPolicy="no-referrer"
+                          className="h-16 w-24 rounded-lg object-cover bg-zinc-200"
+                        />
+                        <span className="text-xs text-zinc-600">
+                          Ảnh xem trước sẵn sàng hiển thị.
+                        </span>
+                      </div>
+                    )}
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-zinc-600">
@@ -1367,7 +1449,7 @@ export function AdminDashboardView({
                 </div>
                 <div className="md:col-span-3">
                   <label className="mb-1 block text-xs font-medium text-zinc-600">
-                    Câu chuyện phía sau bức ảnh
+                    Câu chuyện phía sau bức ảnh (không bắt buộc)
                   </label>
                   <textarea
                     rows={2}
@@ -1375,6 +1457,7 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setPhotoForm({ ...photoForm, story: e.target.value })
                     }
+                    placeholder="Ghi chú bối cảnh chụp, ánh sáng hoặc cảm xúc của bức ảnh..."
                     className="w-full rounded-lg border border-zinc-200 p-3 text-sm"
                   />
                 </div>
@@ -1382,11 +1465,11 @@ export function AdminDashboardView({
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  disabled={busy}
-                  className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#2563EB] px-5 py-2 text-sm font-semibold text-white cursor-pointer hover:bg-[#1D4ED8]"
+                  disabled={busy || resolvingPhoto}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#2563EB] px-5 py-2 text-sm font-semibold text-white cursor-pointer hover:bg-[#1D4ED8] disabled:opacity-50"
                 >
                   <Save className="h-4 w-4" aria-hidden="true" />
-                  <span>Lưu ảnh</span>
+                  <span>{resolvingPhoto ? 'Đang xử lý ảnh...' : 'Lưu ảnh'}</span>
                 </button>
               </div>
             </form>
