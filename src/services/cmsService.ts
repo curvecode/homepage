@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -19,7 +20,7 @@ import {
   SOCIAL_LINKS,
   YOUTUBE_VIDEOS,
 } from '../data/siteData';
-import { OperationType, db, handleFirestoreError } from '../firebase';
+import { OperationType, auth, db, handleFirestoreError } from '../firebase';
 import {
   BlogPost,
   CollaboratorInvite,
@@ -28,6 +29,9 @@ import {
   PhotoItem,
   ProductItem,
   SiteProfileData,
+  TimelineAction,
+  TimelineEntityType,
+  TimelineLogEntry,
   VideoItem,
 } from '../types';
 import { slugifyVietnamese } from '../utils/markdownExport';
@@ -74,6 +78,158 @@ function sanitizeDocId(rawId: string, fallbackPrefix: string): string {
   return cleaned || `${fallbackPrefix}-${Date.now()}`;
 }
 
+export interface MutationOptions {
+  skipTimelineLog?: boolean;
+  actorName?: string;
+  itemTitle?: string;
+}
+
+function valuesEqual(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+  }
+  return (a ?? '') === (b ?? '');
+}
+
+function describeChangedFields(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+  fieldLabels: Record<string, string>,
+): string[] {
+  const changed: string[] = [];
+  for (const [key, label] of Object.entries(fieldLabels)) {
+    if (!valuesEqual(before[key], after[key])) {
+      changed.push(label);
+    }
+  }
+  return changed;
+}
+
+function formatTimelineDate(date: Date): string {
+  return date.toLocaleString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+}
+
+export async function recordTimelineEvent(
+  input: {
+    action: TimelineAction;
+    entityType: TimelineEntityType;
+    entityId: string;
+    entityTitle: string;
+    summary: string;
+    published: boolean;
+    actorName?: string;
+  },
+  throwOnError = false,
+): Promise<TimelineLogEntry | null> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !currentUser.email) return null;
+
+  const logId = `tl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const path = `timeline_logs/${logId}`;
+  const actorName = clampStr(
+    input.actorName ||
+      currentUser.displayName ||
+      currentUser.email.split('@')[0] ||
+      'CurveCode',
+    80,
+  );
+  const actorEmail = clampStr(currentUser.email.toLowerCase(), 160);
+  const entityTitle = clampStr(input.entityTitle, 240) || 'Thay đổi nội dung';
+  const summary = clampStr(input.summary, 600);
+  const entityId = clampStr(input.entityId, 160);
+
+  try {
+    await setDoc(doc(db, 'timeline_logs', logId), {
+      action: input.action,
+      entityType: input.entityType,
+      entityId,
+      entityTitle,
+      summary,
+      published: input.published,
+      actorUid: currentUser.uid,
+      actorEmail,
+      actorName,
+      createdAt: serverTimestamp(),
+    });
+    const now = new Date();
+    return {
+      id: logId,
+      action: input.action,
+      entityType: input.entityType,
+      entityId,
+      entityTitle,
+      summary,
+      published: input.published,
+      actorUid: currentUser.uid,
+      actorEmail,
+      actorName,
+      createdAtMs: now.getTime(),
+      createdAtFormatted: formatTimelineDate(now),
+    };
+  } catch (error) {
+    if (throwOnError) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+    console.warn('Timeline log skipped:', error);
+    return null;
+  }
+}
+
+export async function fetchTimelineLogs(
+  maxItems = 100,
+): Promise<TimelineLogEntry[]> {
+  const path = 'timeline_logs';
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'timeline_logs'),
+        orderBy('createdAt', 'desc'),
+        limit(maxItems),
+      ),
+    );
+    return snap.docs.map((docSnap) => {
+      const d = docSnap.data();
+      const dateObj =
+        d.createdAt && typeof d.createdAt.toDate === 'function'
+          ? (d.createdAt.toDate() as Date)
+          : new Date();
+      return {
+        id: docSnap.id,
+        action: d.action || 'update',
+        entityType: d.entityType || 'site',
+        entityId: d.entityId || '',
+        entityTitle: d.entityTitle || 'Cập nhật nội dung',
+        summary: d.summary || '',
+        published: Boolean(d.published),
+        actorUid: d.actorUid || '',
+        actorEmail: d.actorEmail || '',
+        actorName: d.actorName || 'CurveCode',
+        createdAtMs: dateObj.getTime(),
+        createdAtFormatted: formatTimelineDate(dateObj),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function removeTimelineLog(logId: string): Promise<void> {
+  const path = `timeline_logs/${logId}`;
+  try {
+    await deleteDoc(doc(db, 'timeline_logs', logId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function fetchSiteProfile(): Promise<SiteProfileData | null> {
   const path = 'site_config/profile';
   try {
@@ -102,6 +258,7 @@ export async function fetchSiteProfile(): Promise<SiteProfileData | null> {
 export async function saveSiteProfile(
   profile: SiteProfileData,
   uid: string,
+  options?: MutationOptions,
 ): Promise<void> {
   const path = 'site_config/profile';
   const ref = doc(db, 'site_config', 'profile');
@@ -125,9 +282,47 @@ export async function saveSiteProfile(
   try {
     const existing = await getDoc(ref);
     if (existing.exists()) {
+      const prevData = existing.data();
       await updateDoc(ref, payload);
+      if (!options?.skipTimelineLog) {
+        const changed = describeChangedFields(prevData, payload, {
+          brand: 'Tên thương hiệu',
+          ownerName: 'Tên chủ sở hữu',
+          role: 'Vai trò',
+          headline: 'Tiêu đề Hero',
+          bio: 'Giới thiệu bản thân',
+          heroImage: 'Ảnh Hero',
+          githubUrl: 'Link GitHub',
+          youtubeUrl: 'Link YouTube',
+          facebookUrl: 'Link Facebook',
+          contactEmail: 'Email liên hệ',
+        });
+        await recordTimelineEvent({
+          action: 'publish',
+          entityType: 'profile',
+          entityId: 'profile',
+          entityTitle: 'Trang chủ & Mạng xã hội',
+          summary:
+            changed.length > 0
+              ? `Xuất bản thay đổi: ${changed.join(', ')}.`
+              : 'Đã lưu cấu hình trang chủ công khai.',
+          published: true,
+          actorName: options?.actorName,
+        });
+      }
     } else {
       await setDoc(ref, payload);
+      if (!options?.skipTimelineLog) {
+        await recordTimelineEvent({
+          action: 'publish',
+          entityType: 'profile',
+          entityId: 'profile',
+          entityTitle: 'Trang chủ & Mạng xã hội',
+          summary: 'Khởi tạo và xuất bản cấu hình trang chủ lên Firestore.',
+          published: true,
+          actorName: options?.actorName,
+        });
+      }
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -178,6 +373,7 @@ export async function saveProduct(
   product: ProductItem,
   uid: string,
   isNew: boolean,
+  options?: MutationOptions,
 ): Promise<string> {
   const docId = sanitizeDocId(product.id || product.name, 'product');
   const path = `products/${docId}`;
@@ -216,14 +412,64 @@ export async function saveProduct(
 
   try {
     const existingSnap = isNew ? null : await getDoc(ref);
+    const isPublishedNow = baseFields.published === true;
     if (isNew || !existingSnap?.exists()) {
       await setDoc(ref, {
         ...baseFields,
         authorId: uid,
         createdAt: serverTimestamp(),
       });
+      if (!options?.skipTimelineLog) {
+        await recordTimelineEvent({
+          action: isPublishedNow ? 'publish' : 'create',
+          entityType: 'product',
+          entityId: docId,
+          entityTitle: String(baseFields.name),
+          summary: `${
+            isPublishedNow ? 'Xuất bản sản phẩm mới' : 'Lưu bản nháp sản phẩm'
+          } · Danh mục: ${String(baseFields.categoryLabel)} (${String(
+            baseFields.year,
+          )}) · Đường dẫn: /san-pham/${docId}`,
+          published: isPublishedNow,
+          actorName: options?.actorName || product.authorName,
+        });
+      }
     } else {
+      const prevData = existingSnap.data();
       await updateDoc(ref, baseFields);
+      if (!options?.skipTimelineLog) {
+        const wasPublished = prevData.published !== false;
+        const changed = describeChangedFields(prevData, baseFields, {
+          name: 'Tên sản phẩm',
+          tagline: 'Mô tả ngắn',
+          description: 'Mô tả chi tiết',
+          categoryLabel: 'Danh mục',
+          year: 'Năm',
+          stack: 'Công nghệ',
+          repoUrl: 'Link GitHub',
+          highlights: 'Điểm nổi bật',
+          authorName: 'Tác giả',
+          published: 'Trạng thái hiển thị',
+        });
+        const newlyPublished = !wasPublished && isPublishedNow;
+        await recordTimelineEvent({
+          action: newlyPublished ? 'publish' : 'update',
+          entityType: 'product',
+          entityId: docId,
+          entityTitle: String(baseFields.name),
+          summary: newlyPublished
+            ? `Xuất bản sản phẩm lên trang công khai${
+                changed.length > 0 ? ` (${changed.join(', ')})` : ''
+              }.`
+            : changed.length > 0
+              ? `${
+                  isPublishedNow ? 'Cập nhật sản phẩm công khai' : 'Cập nhật bản nháp'
+                }: ${changed.join(', ')}.`
+              : 'Đã lưu lại thay đổi sản phẩm.',
+          published: isPublishedNow,
+          actorName: options?.actorName || product.authorName,
+        });
+      }
     }
     return docId;
   } catch (error) {
@@ -231,10 +477,31 @@ export async function saveProduct(
   }
 }
 
-export async function removeProduct(id: string): Promise<void> {
+export async function removeProduct(
+  id: string,
+  options?: MutationOptions,
+): Promise<void> {
   const path = `products/${id}`;
   try {
+    let title = options?.itemTitle || id;
+    if (!options?.itemTitle) {
+      const snap = await getDoc(doc(db, 'products', id)).catch(() => null);
+      if (snap?.exists() && snap.data().name) {
+        title = String(snap.data().name);
+      }
+    }
     await deleteDoc(doc(db, 'products', id));
+    if (!options?.skipTimelineLog) {
+      await recordTimelineEvent({
+        action: 'delete',
+        entityType: 'product',
+        entityId: id,
+        entityTitle: title,
+        summary: `Đã xoá sản phẩm (${id}) khỏi Firestore.`,
+        published: false,
+        actorName: options?.actorName,
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -283,6 +550,7 @@ export async function savePost(
   post: BlogPost,
   uid: string,
   isNew: boolean,
+  options?: MutationOptions,
 ): Promise<string> {
   const slug =
     (post.slug || slugifyVietnamese(post.title))
@@ -324,14 +592,61 @@ export async function savePost(
 
   try {
     const existingSnap = isNew ? null : await getDoc(ref);
+    const isPublishedNow = baseFields.published === true;
     if (isNew || !existingSnap?.exists()) {
       await setDoc(ref, {
         ...baseFields,
         authorId: uid,
         createdAt: serverTimestamp(),
       });
+      if (!options?.skipTimelineLog) {
+        await recordTimelineEvent({
+          action: isPublishedNow ? 'publish' : 'create',
+          entityType: 'post',
+          entityId: slug,
+          entityTitle: String(baseFields.title),
+          summary: `${
+            isPublishedNow ? 'Xuất bản bài viết mới' : 'Lưu bản nháp bài viết'
+          } · Chuyên mục: ${String(baseFields.categoryLabel)} · Đường dẫn: /blog/${slug}`,
+          published: isPublishedNow,
+          actorName: options?.actorName || post.authorName,
+        });
+      }
     } else {
+      const prevData = existingSnap.data();
       await updateDoc(ref, baseFields);
+      if (!options?.skipTimelineLog) {
+        const wasPublished = prevData.published !== false;
+        const changed = describeChangedFields(prevData, baseFields, {
+          title: 'Tiêu đề',
+          excerpt: 'Mô tả ngắn',
+          categoryLabel: 'Chuyên mục',
+          coverImage: 'Ảnh bìa',
+          youtubeId: 'Video YouTube',
+          tags: 'Thẻ',
+          content: 'Nội dung Markdown',
+          authorName: 'Tác giả',
+          published: 'Trạng thái hiển thị',
+        });
+        const newlyPublished = !wasPublished && isPublishedNow;
+        await recordTimelineEvent({
+          action: newlyPublished ? 'publish' : 'update',
+          entityType: 'post',
+          entityId: slug,
+          entityTitle: String(baseFields.title),
+          summary: newlyPublished
+            ? `Xuất bản bài viết từ bản nháp lên Blog${
+                changed.length > 0 ? ` (${changed.join(', ')})` : ''
+              }.`
+            : changed.length > 0
+              ? `${
+                  isPublishedNow ? 'Cập nhật bài viết công khai' : 'Cập nhật bản nháp'
+                }: ${changed.join(', ')}.`
+              : 'Đã lưu lại thay đổi bài viết.',
+          published: isPublishedNow,
+          actorName: options?.actorName || post.authorName,
+        });
+      }
     }
     return docId;
   } catch (error) {
@@ -339,10 +654,31 @@ export async function savePost(
   }
 }
 
-export async function removePost(id: string): Promise<void> {
+export async function removePost(
+  id: string,
+  options?: MutationOptions,
+): Promise<void> {
   const path = `posts/${id}`;
   try {
+    let title = options?.itemTitle || id;
+    if (!options?.itemTitle) {
+      const snap = await getDoc(doc(db, 'posts', id)).catch(() => null);
+      if (snap?.exists() && snap.data().title) {
+        title = String(snap.data().title);
+      }
+    }
     await deleteDoc(doc(db, 'posts', id));
+    if (!options?.skipTimelineLog) {
+      await recordTimelineEvent({
+        action: 'delete',
+        entityType: 'post',
+        entityId: id,
+        entityTitle: title,
+        summary: `Đã xoá bài viết (${id}) khỏi Firestore.`,
+        published: false,
+        actorName: options?.actorName,
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -391,6 +727,7 @@ export async function savePhoto(
   photo: PhotoItem,
   uid: string,
   isNew: boolean,
+  options?: MutationOptions,
 ): Promise<string> {
   const docId = sanitizeDocId(photo.id || photo.title, 'photo');
   const path = `photos/${docId}`;
@@ -418,14 +755,60 @@ export async function savePhoto(
 
   try {
     const existingSnap = isNew ? null : await getDoc(ref);
+    const isPublishedNow = baseFields.published === true;
     if (isNew || !existingSnap?.exists()) {
       await setDoc(ref, {
         ...baseFields,
         authorId: uid,
         createdAt: serverTimestamp(),
       });
+      if (!options?.skipTimelineLog) {
+        await recordTimelineEvent({
+          action: isPublishedNow ? 'publish' : 'create',
+          entityType: 'photo',
+          entityId: docId,
+          entityTitle: String(baseFields.title),
+          summary: `${
+            isPublishedNow ? 'Đăng ảnh mới' : 'Lưu ảnh nháp'
+          } · Địa điểm: ${String(baseFields.location)} (${String(
+            baseFields.focalLength,
+          )}, ${String(baseFields.aperture)})`,
+          published: isPublishedNow,
+          actorName: options?.actorName || photo.authorName,
+        });
+      }
     } else {
+      const prevData = existingSnap.data();
       await updateDoc(ref, baseFields);
+      if (!options?.skipTimelineLog) {
+        const wasPublished = prevData.published !== false;
+        const changed = describeChangedFields(prevData, baseFields, {
+          title: 'Tiêu đề ảnh',
+          location: 'Địa điểm',
+          imageUrl: 'Đường dẫn ảnh',
+          focalLength: 'Tiêu cự',
+          aperture: 'Khẩu độ',
+          iso: 'ISO',
+          story: 'Câu chuyện ảnh',
+          authorName: 'Tác giả',
+          published: 'Trạng thái hiển thị',
+        });
+        const newlyPublished = !wasPublished && isPublishedNow;
+        await recordTimelineEvent({
+          action: newlyPublished ? 'publish' : 'update',
+          entityType: 'photo',
+          entityId: docId,
+          entityTitle: String(baseFields.title),
+          summary:
+            changed.length > 0
+              ? `${
+                  isPublishedNow ? 'Cập nhật ảnh' : 'Cập nhật ảnh nháp'
+                }: ${changed.join(', ')}.`
+              : 'Đã lưu lại thông tin ảnh.',
+          published: isPublishedNow,
+          actorName: options?.actorName || photo.authorName,
+        });
+      }
     }
     return docId;
   } catch (error) {
@@ -433,10 +816,31 @@ export async function savePhoto(
   }
 }
 
-export async function removePhoto(id: string): Promise<void> {
+export async function removePhoto(
+  id: string,
+  options?: MutationOptions,
+): Promise<void> {
   const path = `photos/${id}`;
   try {
+    let title = options?.itemTitle || id;
+    if (!options?.itemTitle) {
+      const snap = await getDoc(doc(db, 'photos', id)).catch(() => null);
+      if (snap?.exists() && snap.data().title) {
+        title = String(snap.data().title);
+      }
+    }
     await deleteDoc(doc(db, 'photos', id));
+    if (!options?.skipTimelineLog) {
+      await recordTimelineEvent({
+        action: 'delete',
+        entityType: 'photo',
+        entityId: id,
+        entityTitle: title,
+        summary: `Đã xoá ảnh (${id}) khỏi thư viện.`,
+        published: false,
+        actorName: options?.actorName,
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -480,6 +884,7 @@ export async function saveVideo(
   video: VideoItem,
   uid: string,
   isNew: boolean,
+  options?: MutationOptions,
 ): Promise<string> {
   const docId = sanitizeDocId(video.id || video.youtubeId, 'video');
   const path = `videos/${docId}`;
@@ -502,14 +907,55 @@ export async function saveVideo(
 
   try {
     const existingSnap = isNew ? null : await getDoc(ref);
+    const isPublishedNow = baseFields.published === true;
     if (isNew || !existingSnap?.exists()) {
       await setDoc(ref, {
         ...baseFields,
         authorId: uid,
         createdAt: serverTimestamp(),
       });
+      if (!options?.skipTimelineLog) {
+        await recordTimelineEvent({
+          action: isPublishedNow ? 'publish' : 'create',
+          entityType: 'video',
+          entityId: docId,
+          entityTitle: String(baseFields.title),
+          summary: `${
+            isPublishedNow ? 'Đăng video YouTube mới' : 'Lưu video nháp'
+          } · Chuyên mục: ${String(baseFields.category)} (ID: ${String(
+            baseFields.youtubeId,
+          )})`,
+          published: isPublishedNow,
+          actorName: options?.actorName || video.authorName,
+        });
+      }
     } else {
+      const prevData = existingSnap.data();
       await updateDoc(ref, baseFields);
+      if (!options?.skipTimelineLog) {
+        const wasPublished = prevData.published !== false;
+        const changed = describeChangedFields(prevData, baseFields, {
+          youtubeId: 'ID YouTube',
+          title: 'Tiêu đề video',
+          category: 'Chuyên mục',
+          description: 'Mô tả ngắn',
+          authorName: 'Tác giả',
+          published: 'Trạng thái hiển thị',
+        });
+        const newlyPublished = !wasPublished && isPublishedNow;
+        await recordTimelineEvent({
+          action: newlyPublished ? 'publish' : 'update',
+          entityType: 'video',
+          entityId: docId,
+          entityTitle: String(baseFields.title),
+          summary:
+            changed.length > 0
+              ? `Cập nhật video: ${changed.join(', ')}.`
+              : 'Đã lưu lại thông tin video.',
+          published: isPublishedNow,
+          actorName: options?.actorName || video.authorName,
+        });
+      }
     }
     return docId;
   } catch (error) {
@@ -517,10 +963,31 @@ export async function saveVideo(
   }
 }
 
-export async function removeVideo(id: string): Promise<void> {
+export async function removeVideo(
+  id: string,
+  options?: MutationOptions,
+): Promise<void> {
   const path = `videos/${id}`;
   try {
+    let title = options?.itemTitle || id;
+    if (!options?.itemTitle) {
+      const snap = await getDoc(doc(db, 'videos', id)).catch(() => null);
+      if (snap?.exists() && snap.data().title) {
+        title = String(snap.data().title);
+      }
+    }
     await deleteDoc(doc(db, 'videos', id));
+    if (!options?.skipTimelineLog) {
+      await recordTimelineEvent({
+        action: 'delete',
+        entityType: 'video',
+        entityId: id,
+        entityTitle: title,
+        summary: `Đã xoá video (${id}) khỏi danh sách.`,
+        published: false,
+        actorName: options?.actorName,
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -618,6 +1085,16 @@ export async function saveCollaboratorInvite(
         status,
         updatedAt: serverTimestamp(),
       });
+      await recordTimelineEvent({
+        action: 'update',
+        entityType: 'collaborator',
+        entityId: normalized,
+        entityTitle: displayName || normalized,
+        summary: `Cập nhật quyền cộng tác viên (${normalized}): vai trò ${
+          input.role === 'admin' ? 'Đồng quản trị' : 'Biên tập viên'
+        }, trạng thái ${status === 'active' ? 'Đang hoạt động' : 'Tạm khoá'}.`,
+        published: false,
+      });
     } else {
       await setDoc(ref, {
         email: normalized,
@@ -628,6 +1105,16 @@ export async function saveCollaboratorInvite(
         invitedByEmail: normalizeCollaboratorEmail(inviterEmail),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
+      });
+      await recordTimelineEvent({
+        action: 'create',
+        entityType: 'collaborator',
+        entityId: normalized,
+        entityTitle: displayName || normalized,
+        summary: `Mời cộng tác viên mới (${normalized}) với vai trò ${
+          input.role === 'admin' ? 'Đồng quản trị' : 'Biên tập viên'
+        }.`,
+        published: false,
       });
     }
 
@@ -650,6 +1137,14 @@ export async function removeCollaboratorInvite(email: string): Promise<void> {
   const path = `collaborators/${normalized}`;
   try {
     await deleteDoc(doc(db, 'collaborators', normalized));
+    await recordTimelineEvent({
+      action: 'delete',
+      entityType: 'collaborator',
+      entityId: normalized,
+      entityTitle: normalized,
+      summary: `Đã thu hồi và xoá quyền cộng tác viên của ${normalized}.`,
+      published: false,
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -659,18 +1154,48 @@ export async function seedStarterContentToFirestore(
   uid: string,
   authorName = 'CurveCode',
 ): Promise<void> {
-  await saveSiteProfile(DEFAULT_SITE_PROFILE, uid);
+  await saveSiteProfile(DEFAULT_SITE_PROFILE, uid, { skipTimelineLog: true });
 
   for (const product of PRODUCTS) {
-    await saveProduct({ ...product, published: true, authorName }, uid, true);
+    await saveProduct(
+      { ...product, published: true, authorName },
+      uid,
+      true,
+      { skipTimelineLog: true },
+    );
   }
   for (const post of INITIAL_BLOG_POSTS) {
-    await savePost({ ...post, published: true, authorName }, uid, true);
+    await savePost(
+      { ...post, published: true, authorName },
+      uid,
+      true,
+      { skipTimelineLog: true },
+    );
   }
   for (const photo of MOBILE_PHOTOS) {
-    await savePhoto({ ...photo, published: true, authorName }, uid, true);
+    await savePhoto(
+      { ...photo, published: true, authorName },
+      uid,
+      true,
+      { skipTimelineLog: true },
+    );
   }
   for (const video of YOUTUBE_VIDEOS) {
-    await saveVideo({ ...video, published: true, authorName }, uid, true);
+    await saveVideo(
+      { ...video, published: true, authorName },
+      uid,
+      true,
+      { skipTimelineLog: true },
+    );
   }
+
+  await recordTimelineEvent({
+    action: 'sync',
+    entityType: 'site',
+    entityId: 'starter-seed',
+    entityTitle: 'Đồng bộ dữ liệu mẫu lên Firestore',
+    summary: `Đã xuất bản và đồng bộ ${PRODUCTS.length} sản phẩm, ${INITIAL_BLOG_POSTS.length} bài viết, ${MOBILE_PHOTOS.length} ảnh và ${YOUTUBE_VIDEOS.length} video lên Cloud.`,
+    published: true,
+    actorName: authorName,
+  });
 }

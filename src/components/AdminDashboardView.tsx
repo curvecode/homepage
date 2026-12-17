@@ -5,16 +5,19 @@ import {
   Database,
   Edit3,
   ExternalLink,
+  History,
   LogIn,
   LogOut,
   Mail,
   Plus,
+  RefreshCw,
   Save,
+  Search,
   ShieldAlert,
   Trash2,
   UserPlus,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ADMIN_EMAIL, auth, googleProvider } from '../firebase';
 import {
   MERMAID_FLOWCHART_SNIPPET,
@@ -23,11 +26,14 @@ import {
 import { MarkdownRenderer } from './MarkdownRenderer';
 import {
   fetchCollaborators,
+  fetchTimelineLogs,
   isValidCollaboratorEmail,
+  recordTimelineEvent,
   removeCollaboratorInvite,
   removePhoto,
   removePost,
   removeProduct,
+  removeTimelineLog,
   removeVideo,
   saveCollaboratorInvite,
   savePhoto,
@@ -45,6 +51,9 @@ import {
   PhotoItem,
   ProductItem,
   SiteProfileData,
+  TimelineAction,
+  TimelineEntityType,
+  TimelineLogEntry,
   VideoItem,
 } from '../types';
 import {
@@ -79,6 +88,7 @@ type AdminTab =
   | 'photos'
   | 'videos'
   | 'profile'
+  | 'timeline'
   | 'collaborators';
 
 export function AdminDashboardView({
@@ -112,6 +122,19 @@ export function AdminDashboardView({
   const [copiedInviteEmail, setCopiedInviteEmail] = useState<string | null>(
     null,
   );
+
+  // Timeline history state
+  const [timelineLogs, setTimelineLogs] = useState<TimelineLogEntry[]>([]);
+  const [loadingTimeline, setLoadingTimeline] = useState(false);
+  const [timelineFilter, setTimelineFilter] = useState<
+    'all' | 'published' | 'edits' | 'deletes'
+  >('all');
+  const [timelineQuery, setTimelineQuery] = useState('');
+  const [showNoteForm, setShowNoteForm] = useState(false);
+  const [noteTitle, setNoteTitle] = useState('');
+  const [noteSummary, setNoteSummary] = useState('');
+  const [noteCategory, setNoteCategory] = useState<TimelineEntityType>('site');
+  const [notePublished, setNotePublished] = useState(true);
 
   // Profile form state
   const [profileForm, setProfileForm] = useState<SiteProfileData>(profile);
@@ -171,6 +194,30 @@ export function AdminDashboardView({
     }
   }, [isOwner]);
 
+  const loadTimelineLogs = useCallback(async () => {
+    if (!canManageContent) {
+      setTimelineLogs([]);
+      return;
+    }
+    setLoadingTimeline(true);
+    try {
+      const logs = await fetchTimelineLogs(120);
+      setTimelineLogs(logs);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Không thể tải lịch sử thay đổi Timeline.',
+      );
+    } finally {
+      setLoadingTimeline(false);
+    }
+  }, [canManageContent]);
+
+  const refreshSiteAndTimeline = useCallback(async () => {
+    await Promise.all([onRefreshFromCloud(), loadTimelineLogs()]);
+  }, [onRefreshFromCloud, loadTimelineLogs]);
+
   useEffect(() => {
     if (isOwner) {
       loadCollaborators();
@@ -178,6 +225,14 @@ export function AdminDashboardView({
       setCollaborators([]);
     }
   }, [isOwner, loadCollaborators]);
+
+  useEffect(() => {
+    if (canManageContent) {
+      loadTimelineLogs();
+    } else {
+      setTimelineLogs([]);
+    }
+  }, [canManageContent, loadTimelineLogs]);
 
   useEffect(() => {
     if (activeTab === 'collaborators' && !isOwner) {
@@ -209,8 +264,8 @@ export function AdminDashboardView({
     setBusy(true);
     setErrorMessage('');
     try {
-      await seedStarterContentToFirestore(user.uid, profile.ownerName);
-      await onRefreshFromCloud();
+      await seedStarterContentToFirestore(user.uid, defaultAuthorName);
+      await refreshSiteAndTimeline();
       notifySuccess(
         'Đã đồng bộ toàn bộ trang tổng quan, sản phẩm, bài viết, ảnh và video mẫu lên Firestore.',
       );
@@ -229,8 +284,10 @@ export function AdminDashboardView({
     setBusy(true);
     setErrorMessage('');
     try {
-      await saveSiteProfile(profileForm, user.uid);
-      await onRefreshFromCloud();
+      await saveSiteProfile(profileForm, user.uid, {
+        actorName: defaultAuthorName,
+      });
+      await refreshSiteAndTimeline();
       notifySuccess('Đã cập nhật thông tin trang tổng quan & mạng xã hội.');
     } catch (err) {
       setErrorMessage(
@@ -311,8 +368,9 @@ export function AdminDashboardView({
         },
         user.uid,
         isNewPost,
+        { actorName: defaultAuthorName },
       );
-      await onRefreshFromCloud();
+      await refreshSiteAndTimeline();
       setEditingPostId(null);
       setPostForm(null);
       notifySuccess('Đã lưu bài viết lên Firestore.');
@@ -325,12 +383,15 @@ export function AdminDashboardView({
     }
   };
 
-  const handleDeletePost = async (id: string) => {
+  const handleDeletePost = async (id: string, title?: string) => {
     setBusy(true);
     setErrorMessage('');
     try {
-      await removePost(id);
-      await onRefreshFromCloud();
+      await removePost(id, {
+        actorName: defaultAuthorName,
+        itemTitle: title,
+      });
+      await refreshSiteAndTimeline();
       notifySuccess('Đã xoá bài viết khỏi Firestore.');
     } catch (err) {
       setErrorMessage(
@@ -409,8 +470,9 @@ export function AdminDashboardView({
         },
         user.uid,
         isNewProduct,
+        { actorName: defaultAuthorName },
       );
-      await onRefreshFromCloud();
+      await refreshSiteAndTimeline();
       setEditingProductId(null);
       setProductForm(null);
       notifySuccess('Đã lưu sản phẩm lên Firestore.');
@@ -495,8 +557,9 @@ export function AdminDashboardView({
         },
         user.uid,
         isNewPhoto,
+        { actorName: defaultAuthorName },
       );
-      await onRefreshFromCloud();
+      await refreshSiteAndTimeline();
       setEditingPhotoId(null);
       setPhotoForm(null);
       notifySuccess('Đã lưu ảnh lên Firestore.');
@@ -549,8 +612,9 @@ export function AdminDashboardView({
         },
         user.uid,
         isNewVideo,
+        { actorName: defaultAuthorName },
       );
-      await onRefreshFromCloud();
+      await refreshSiteAndTimeline();
       setEditingVideoId(null);
       setVideoForm(null);
       notifySuccess('Đã lưu video YouTube lên Firestore.');
@@ -590,7 +654,7 @@ export function AdminDashboardView({
         user.uid,
         user.email || ADMIN_EMAIL,
       );
-      await loadCollaborators();
+      await Promise.all([loadCollaborators(), loadTimelineLogs()]);
       setInviteEmail('');
       setInviteDisplayName('');
       setInviteRole('editor');
@@ -624,7 +688,7 @@ export function AdminDashboardView({
         user.uid,
         user.email || ADMIN_EMAIL,
       );
-      await loadCollaborators();
+      await Promise.all([loadCollaborators(), loadTimelineLogs()]);
       notifySuccess(`Đã cập nhật quyền cho ${collab.email}.`);
     } catch (err) {
       setErrorMessage(
@@ -641,11 +705,71 @@ export function AdminDashboardView({
     setErrorMessage('');
     try {
       await removeCollaboratorInvite(email);
-      await loadCollaborators();
+      await Promise.all([loadCollaborators(), loadTimelineLogs()]);
       notifySuccess(`Đã xoá cộng tác viên ${email}.`);
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Lỗi xoá cộng tác viên.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRecordTimelineNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !noteTitle.trim()) {
+      setErrorMessage('Vui lòng nhập tiêu đề mốc thay đổi.');
+      return;
+    }
+    setBusy(true);
+    setErrorMessage('');
+    try {
+      await recordTimelineEvent(
+        {
+          action: notePublished ? 'publish' : 'note',
+          entityType: noteCategory,
+          entityId: slugifyVietnamese(noteTitle) || `note-${Date.now()}`,
+          entityTitle: noteTitle.trim(),
+          summary:
+            noteSummary.trim() ||
+            (notePublished
+              ? 'Ghi nhận mốc Publish phiên bản trang web.'
+              : 'Ghi chú thay đổi nội bộ trong CMS.'),
+          published: notePublished,
+          actorName: defaultAuthorName,
+        },
+        true,
+      );
+      await loadTimelineLogs();
+      setNoteTitle('');
+      setNoteSummary('');
+      setNoteCategory('site');
+      setNotePublished(true);
+      setShowNoteForm(false);
+      notifySuccess('Đã lưu mốc thay đổi vào Timeline.');
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Không thể lưu mốc thay đổi vào Timeline.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteTimelineLog = async (logId: string) => {
+    if (!isOwner) return;
+    setBusy(true);
+    setErrorMessage('');
+    try {
+      await removeTimelineLog(logId);
+      setTimelineLogs((prev) => prev.filter((item) => item.id !== logId));
+      notifySuccess('Đã xoá mốc lịch sử khỏi Timeline.');
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Không thể xoá mốc lịch sử.',
       );
     } finally {
       setBusy(false);
@@ -740,6 +864,53 @@ export function AdminDashboardView({
         ? 'Đồng quản trị'
         : 'Biên tập viên';
 
+  const timelineCounts = useMemo(() => {
+    const publishedCount = timelineLogs.filter(
+      (item) => item.published || item.action === 'publish' || item.action === 'sync',
+    ).length;
+    const editsCount = timelineLogs.filter(
+      (item) => item.action === 'update' || item.action === 'create' || item.action === 'note',
+    ).length;
+    const deletesCount = timelineLogs.filter(
+      (item) => item.action === 'delete',
+    ).length;
+    return {
+      all: timelineLogs.length,
+      published: publishedCount,
+      edits: editsCount,
+      deletes: deletesCount,
+    };
+  }, [timelineLogs]);
+
+  const filteredTimelineLogs = useMemo(() => {
+    const q = timelineQuery.trim().toLowerCase();
+    return timelineLogs.filter((entry) => {
+      if (
+        timelineFilter === 'published' &&
+        !(entry.published || entry.action === 'publish' || entry.action === 'sync')
+      ) {
+        return false;
+      }
+      if (
+        timelineFilter === 'edits' &&
+        !(entry.action === 'update' || entry.action === 'create' || entry.action === 'note')
+      ) {
+        return false;
+      }
+      if (timelineFilter === 'deletes' && entry.action !== 'delete') {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        entry.entityTitle.toLowerCase().includes(q) ||
+        entry.summary.toLowerCase().includes(q) ||
+        entry.actorName.toLowerCase().includes(q) ||
+        entry.actorEmail.toLowerCase().includes(q) ||
+        entry.entityId.toLowerCase().includes(q)
+      );
+    });
+  }, [timelineLogs, timelineFilter, timelineQuery]);
+
   const visibleTabs: { id: AdminTab; label: string }[] = [
     { id: 'posts', label: `Bài viết (${posts.length})` },
     ...(canEditSiteProfile
@@ -748,6 +919,7 @@ export function AdminDashboardView({
     { id: 'products', label: `Sản phẩm (${products.length})` },
     { id: 'photos', label: `Ảnh (${photos.length})` },
     { id: 'videos', label: `Video (${videos.length})` },
+    { id: 'timeline', label: `Timeline (${timelineLogs.length})` },
     ...(isOwner
       ? [
           {
@@ -1057,7 +1229,7 @@ export function AdminDashboardView({
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => handleDeletePost(post.id)}
+                        onClick={() => handleDeletePost(post.id, post.title)}
                         className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 cursor-pointer hover:bg-red-50 disabled:opacity-50"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1345,8 +1517,11 @@ export function AdminDashboardView({
                         disabled={busy}
                         onClick={async () => {
                           setBusy(true);
-                          await removeProduct(prod.id);
-                          await onRefreshFromCloud();
+                          await removeProduct(prod.id, {
+                            actorName: defaultAuthorName,
+                            itemTitle: prod.name,
+                          });
+                          await refreshSiteAndTimeline();
                           setBusy(false);
                           notifySuccess('Đã xoá sản phẩm.');
                         }}
@@ -1648,8 +1823,11 @@ export function AdminDashboardView({
                         disabled={busy}
                         onClick={async () => {
                           setBusy(true);
-                          await removePhoto(ph.id);
-                          await onRefreshFromCloud();
+                          await removePhoto(ph.id, {
+                            actorName: defaultAuthorName,
+                            itemTitle: ph.title,
+                          });
+                          await refreshSiteAndTimeline();
                           setBusy(false);
                           notifySuccess('Đã xoá ảnh.');
                         }}
@@ -1903,8 +2081,11 @@ export function AdminDashboardView({
                         disabled={busy}
                         onClick={async () => {
                           setBusy(true);
-                          await removeVideo(vid.id);
-                          await onRefreshFromCloud();
+                          await removeVideo(vid.id, {
+                            actorName: defaultAuthorName,
+                            itemTitle: vid.title,
+                          });
+                          await refreshSiteAndTimeline();
                           setBusy(false);
                           notifySuccess('Đã xoá video.');
                         }}
@@ -2255,6 +2436,353 @@ export function AdminDashboardView({
               </div>
             )}
           </div>
+        </div>
+      )}
+      {/* TAB 7: TIMELINE HISTORY & PUBLISH LOG */}
+      {activeTab === 'timeline' && (
+        <div className="space-y-6">
+          {/* Header & Actions */}
+          <div className="flex flex-col justify-between gap-4 rounded-2xl border border-zinc-200 bg-white p-6 sm:flex-row sm:items-center">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-[#111315]">
+                <History className="h-5 w-5 text-[#2563EB]" aria-hidden="true" />
+                <h2 className="font-display text-xl font-bold">
+                  Timeline lịch sử & thay đổi trang web
+                </h2>
+              </div>
+              <p className="text-sm text-zinc-600">
+                Mọi thao tác thêm mới, chỉnh sửa chi tiết, xoá hoặc xuất bản (Publish) nội dung lên Firestore đều được tự động lưu mốc thời gian và nội dung thay đổi tại đây.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={loadingTimeline || busy}
+                onClick={() => loadTimelineLogs()}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs sm:text-sm font-medium text-[#111315] whitespace-nowrap shrink-0 cursor-pointer hover:bg-zinc-50 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${loadingTimeline ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Làm mới</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowNoteForm((prev) => !prev)}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#2563EB] px-4 py-2 text-xs sm:text-sm font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer hover:bg-[#1D4ED8]"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  {showNoteForm ? 'Đóng biểu mẫu' : 'Ghi mốc thay đổi'}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* Optional Manual Milestone Form */}
+          {showNoteForm && (
+            <form
+              onSubmit={handleRecordTimelineNote}
+              className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6"
+            >
+              <div className="border-b border-zinc-100 pb-3">
+                <h3 className="font-display text-lg font-bold text-[#111315]">
+                  Ghi nhận mốc Publish hoặc thay đổi thủ công
+                </h3>
+                <p className="mt-0.5 text-xs text-zinc-500">
+                  Dùng khi bạn muốn lưu thêm nhật ký phát hành giao diện, sửa cấu hình hệ thống hoặc ghi chú vận hành trang.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
+                <div className="md:col-span-6">
+                  <label
+                    htmlFor="timeline-note-title"
+                    className="mb-1 block text-xs font-medium text-zinc-600"
+                  >
+                    Tiêu đề thay đổi / phiên bản
+                  </label>
+                  <input
+                    id="timeline-note-title"
+                    type="text"
+                    required
+                    value={noteTitle}
+                    onChange={(e) => setNoteTitle(e.target.value)}
+                    placeholder="Ví dụ: Publish giao diện mới & cập nhật mục Blog"
+                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+
+                <div className="md:col-span-3">
+                  <label
+                    htmlFor="timeline-note-category"
+                    className="mb-1 block text-xs font-medium text-zinc-600"
+                  >
+                    Phạm vi
+                  </label>
+                  <select
+                    id="timeline-note-category"
+                    value={noteCategory}
+                    onChange={(e) =>
+                      setNoteCategory(e.target.value as TimelineEntityType)
+                    }
+                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                  >
+                    <option value="site">Hệ thống trang</option>
+                    <option value="profile">Trang chủ & MXH</option>
+                    <option value="post">Bài viết Blog</option>
+                    <option value="product">Sản phẩm</option>
+                    <option value="photo">Ảnh</option>
+                    <option value="video">Video</option>
+                  </select>
+                </div>
+
+                <div className="md:col-span-3">
+                  <label
+                    htmlFor="timeline-note-published"
+                    className="mb-1 block text-xs font-medium text-zinc-600"
+                  >
+                    Loại ghi nhận
+                  </label>
+                  <select
+                    id="timeline-note-published"
+                    value={notePublished ? 'publish' : 'note'}
+                    onChange={(e) =>
+                      setNotePublished(e.target.value === 'publish')
+                    }
+                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                  >
+                    <option value="publish">Đã Publish công khai</option>
+                    <option value="note">Ghi chú nội bộ</option>
+                  </select>
+                </div>
+
+                <div className="md:col-span-12">
+                  <label
+                    htmlFor="timeline-note-summary"
+                    className="mb-1 block text-xs font-medium text-zinc-600"
+                  >
+                    Chi tiết những thay đổi
+                  </label>
+                  <textarea
+                    id="timeline-note-summary"
+                    rows={3}
+                    value={noteSummary}
+                    onChange={(e) => setNoteSummary(e.target.value)}
+                    placeholder="Mô tả những hạng mục vừa được thay đổi hoặc xuất bản..."
+                    className="w-full rounded-lg border border-zinc-200 p-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2.5 border-t border-zinc-100 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowNoteForm(false)}
+                  className="min-h-[38px] rounded-lg border border-zinc-200 px-4 py-1.5 text-sm font-medium text-zinc-700 cursor-pointer hover:bg-zinc-50"
+                >
+                  Huỷ
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-[#2563EB] px-4 py-1.5 text-sm font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer hover:bg-[#1D4ED8] disabled:opacity-50"
+                >
+                  <Save className="h-4 w-4" aria-hidden="true" />
+                  <span>Lưu vào Timeline</span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Search & Filter Toolbar */}
+          <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
+            <div
+              role="tablist"
+              aria-label="Lọc lịch sử Timeline"
+              className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-zinc-200/70 p-1"
+            >
+              {(
+                [
+                  { id: 'all', label: `Tất cả (${timelineCounts.all})` },
+                  {
+                    id: 'published',
+                    label: `Đã Publish (${timelineCounts.published})`,
+                  },
+                  {
+                    id: 'edits',
+                    label: `Chỉnh sửa / Nháp (${timelineCounts.edits})`,
+                  },
+                  { id: 'deletes', label: `Xoá (${timelineCounts.deletes})` },
+                ] as const
+              ).map((filterItem) => {
+                const isSelected = timelineFilter === filterItem.id;
+                return (
+                  <button
+                    key={filterItem.id}
+                    role="tab"
+                    type="button"
+                    aria-selected={isSelected}
+                    onClick={() => setTimelineFilter(filterItem.id)}
+                    className={`min-h-[34px] rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      isSelected
+                        ? 'bg-white text-[#111315] shadow-xs'
+                        : 'text-zinc-600 hover:text-[#111315]'
+                    }`}
+                  >
+                    {filterItem.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="relative w-full md:w-80">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={timelineQuery}
+                onChange={(e) => setTimelineQuery(e.target.value)}
+                placeholder="Tìm tiêu đề, thay đổi, tác giả..."
+                className="h-10 w-full rounded-lg border border-zinc-200 bg-white pl-9 pr-3 text-sm focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Timeline Entries */}
+          {loadingTimeline && timelineLogs.length === 0 ? (
+            <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white">
+              {[0, 1, 2, 3].map((idx) => (
+                <div key={idx} className="space-y-2.5 p-5 animate-pulse">
+                  <div className="h-3.5 w-64 rounded bg-zinc-200" />
+                  <div className="h-5 w-1/2 rounded bg-zinc-200" />
+                  <div className="h-4 w-4/5 rounded bg-zinc-100" />
+                </div>
+              ))}
+            </div>
+          ) : filteredTimelineLogs.length === 0 ? (
+            <div className="rounded-2xl border border-zinc-200 bg-white p-10 text-center">
+              <p className="text-sm text-zinc-600">
+                {timelineLogs.length === 0
+                  ? 'Chưa có mốc lịch sử nào được ghi lại. Hãy chỉnh sửa hoặc Publish một bài viết, sản phẩm hay bấm "Ghi mốc thay đổi" để bắt đầu.'
+                  : 'Không có mốc thay đổi nào khớp với bộ lọc hoặc từ khoá tìm kiếm.'}
+              </p>
+              {(timelineFilter !== 'all' || timelineQuery.trim()) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTimelineFilter('all');
+                    setTimelineQuery('');
+                  }}
+                  className="mt-4 inline-flex min-h-[36px] items-center rounded-lg border border-zinc-200 px-3.5 py-1.5 text-xs font-medium text-[#111315] cursor-pointer hover:bg-zinc-50"
+                >
+                  Xoá bộ lọc
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white">
+              {filteredTimelineLogs.map((entry) => {
+                const actionMeta: Record<
+                  TimelineAction,
+                  { label: string; colorClass: string }
+                > = {
+                  publish: { label: 'Xuất bản', colorClass: 'text-[#2563EB]' },
+                  create: {
+                    label: 'Tạo mới',
+                    colorClass: 'text-emerald-700',
+                  },
+                  update: { label: 'Cập nhật', colorClass: 'text-zinc-800' },
+                  delete: { label: 'Xoá', colorClass: 'text-red-600' },
+                  sync: { label: 'Đồng bộ mẫu', colorClass: 'text-[#2563EB]' },
+                  note: { label: 'Ghi chú', colorClass: 'text-zinc-700' },
+                };
+                const entityLabelMap: Record<TimelineEntityType, string> = {
+                  post: 'Bài viết',
+                  product: 'Sản phẩm',
+                  photo: 'Ảnh',
+                  video: 'Video',
+                  profile: 'Trang chủ & MXH',
+                  collaborator: 'Cộng tác viên',
+                  site: 'Hệ thống trang',
+                };
+                const meta = actionMeta[entry.action] || actionMeta.update;
+                const entityLabel =
+                  entityLabelMap[entry.entityType] || 'Hệ thống trang';
+
+                return (
+                  <div
+                    key={entry.id}
+                    className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-start"
+                  >
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+                        <time
+                          dateTime={new Date(entry.createdAtMs).toISOString()}
+                          className="font-mono tabular-nums text-zinc-600"
+                        >
+                          {entry.createdAtFormatted}
+                        </time>
+                        <span aria-hidden="true">·</span>
+                        <span className={`font-semibold ${meta.colorClass}`}>
+                          {meta.label}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-medium text-zinc-700">
+                          {entityLabel}
+                        </span>
+                        {entry.published && entry.action !== 'publish' && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-medium text-[#2563EB]">
+                              Đã Publish
+                            </span>
+                          </>
+                        )}
+                        <span aria-hidden="true">·</span>
+                        <span className="text-zinc-600">
+                          Người thực hiện:{' '}
+                          <span className="font-medium text-[#111315]">
+                            {entry.actorName}
+                          </span>
+                          {entry.actorEmail ? ` (${entry.actorEmail})` : ''}
+                        </span>
+                      </div>
+
+                      <h3 className="font-display text-base font-semibold text-[#111315]">
+                        {entry.entityTitle}
+                      </h3>
+
+                      {entry.summary && (
+                        <p className="text-sm leading-relaxed text-zinc-600">
+                          {entry.summary}
+                        </p>
+                      )}
+                    </div>
+
+                    {isOwner && (
+                      <div className="flex items-center shrink-0">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleDeleteTimelineLog(entry.id)}
+                          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 whitespace-nowrap shrink-0 cursor-pointer hover:bg-red-50 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Xoá</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -205,6 +205,35 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "TimelineLog": {
+      "title": "TimelineLog",
+      "description": "Append-only CMS publish and modification history entry.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "enum": ["publish", "create", "update", "delete", "sync", "note"] },
+        "entityType": { "type": "string", "enum": ["post", "product", "photo", "video", "profile", "collaborator", "site"] },
+        "entityId": { "type": "string", "maxLength": 160 },
+        "entityTitle": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "summary": { "type": "string", "minLength": 0, "maxLength": 600 },
+        "published": { "type": "boolean" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "action",
+        "entityType",
+        "entityId",
+        "entityTitle",
+        "summary",
+        "published",
+        "actorUid",
+        "actorEmail",
+        "actorName",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -231,6 +260,10 @@
     "/collaborators/{collaboratorId}": {
       "schema": { "$ref": "#/entities/Collaborator" },
       "description": "Email-keyed CMS collaborator invites and role assignments."
+    },
+    "/timeline_logs/{logId}": {
+      "schema": { "$ref": "#/entities/TimelineLog" },
+      "description": "Append-only CMS publish and change history timeline logs."
     }
   }
 }

@@ -221,6 +221,26 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidTimelineLog(data) {
+      return data.keys().hasAll([
+        'action', 'entityType', 'entityId', 'entityTitle', 'summary',
+        'published', 'actorUid', 'actorEmail', 'actorName', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'action', 'entityType', 'entityId', 'entityTitle', 'summary',
+        'published', 'actorUid', 'actorEmail', 'actorName', 'createdAt'
+      ]) &&
+      data.action in ['publish', 'create', 'update', 'delete', 'sync', 'note'] &&
+      data.entityType in ['post', 'product', 'photo', 'video', 'profile', 'collaborator', 'site'] &&
+      isValidString(data.entityId, 0, 160) &&
+      isValidString(data.entityTitle, 1, 240) &&
+      isValidString(data.summary, 0, 600) &&
+      data.published is bool &&
+      isValidString(data.actorUid, 1, 128) &&
+      isValidString(data.actorEmail, 3, 160) &&
+      isValidString(data.actorName, 1, 80) &&
+      data.createdAt is timestamp;
+    }
+
     // Site profile configuration (single public document: profile)
     match /site_config/{configId} {
       allow get: if configId == 'profile';
@@ -338,6 +358,18 @@ service cloud.firestore {
           'displayName', 'role', 'status', 'updatedAt'
         ]);
       allow delete: if isOwner() && isValidCollaboratorEmailId(collaboratorId);
+    }
+
+    // Append-only Timeline / Change history logs
+    match /timeline_logs/{logId} {
+      allow get: if canManageContent() && isValidId(logId);
+      allow list: if canManageContent();
+      allow create: if canManageContent() && isValidId(logId) &&
+        isValidTimelineLog(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isOwner() && isValidId(logId);
     }
 
     // Admin allowlist docs (read-only from client)

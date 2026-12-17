@@ -108,6 +108,38 @@ export interface CollaboratorInvite {
   createdAt?: string;
 }
 
+export type TimelineAction =
+  | 'publish'
+  | 'create'
+  | 'update'
+  | 'delete'
+  | 'sync'
+  | 'note';
+
+export type TimelineEntityType =
+  | 'post'
+  | 'product'
+  | 'photo'
+  | 'video'
+  | 'profile'
+  | 'collaborator'
+  | 'site';
+
+export interface TimelineLogEntry {
+  id: string;
+  action: TimelineAction;
+  entityType: TimelineEntityType;
+  entityId: string;
+  entityTitle: string;
+  summary: string;
+  published: boolean;
+  actorUid: string;
+  actorEmail: string;
+  actorName: string;
+  createdAtMs: number;
+  createdAtFormatted: string;
+}
+
 export interface SocialLink {
   name: string;
   handle: string;
