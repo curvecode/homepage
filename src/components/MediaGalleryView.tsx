@@ -18,9 +18,14 @@ import { isGooglePhotosShareUrl } from '../utils/googlePhotosResolver';
 interface MediaGalleryViewProps {
   photos: PhotoItem[];
   videos: VideoItem[];
+  isLoading?: boolean;
 }
 
-export function MediaGalleryView({ photos, videos }: MediaGalleryViewProps) {
+export function MediaGalleryView({
+  photos,
+  videos,
+  isLoading = false,
+}: MediaGalleryViewProps) {
   const [activePhotoIndex, setActivePhotoIndex] = useState<number | null>(null);
   const [failedPhotoIds, setFailedPhotoIds] = useState<Record<string, boolean>>({});
   const [selectedVideo, setSelectedVideo] = useState<VideoItem | null>(
@@ -111,59 +116,77 @@ export function MediaGalleryView({ photos, videos }: MediaGalleryViewProps) {
         </div>
 
         {/* Media-First Asymmetric Bento Grid */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {photos.map((photo, index) => {
-            const showFallback =
-              failedPhotoIds[photo.id] || isGooglePhotosShareUrl(photo.imageUrl);
-            return (
-              <button
-                key={photo.id}
-                type="button"
-                onClick={() => setActivePhotoIndex(index)}
-                className={`group relative overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-900 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${
-                  index === 0 ? 'sm:row-span-2 min-h-[420px]' : 'aspect-[4/3]'
+        {isLoading ? (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true">
+            {[0, 1, 2, 3, 4].map((idx) => (
+              <div
+                key={idx}
+                className={`animate-pulse rounded-2xl border border-zinc-200 bg-zinc-200 ${
+                  idx === 0 ? 'sm:row-span-2 min-h-[420px]' : 'aspect-[4/3]'
                 }`}
-              >
-                {!showFallback ? (
-                  <img
-                    src={resolveAssetUrl(photo.imageUrl)}
-                    alt={photo.title}
-                    referrerPolicy="no-referrer"
-                    onError={() =>
-                      setFailedPhotoIds((prev) => ({
-                        ...prev,
-                        [photo.id]: true,
-                      }))
-                    }
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
-                ) : (
-                  <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-zinc-800 to-zinc-950 p-6 text-center text-zinc-300">
-                    <Camera className="mb-2 h-7 w-7 text-zinc-400" aria-hidden="true" />
-                    <span className="text-xs font-medium text-zinc-200">
-                      Ảnh chia sẻ qua Google Photos
-                    </span>
-                    <span className="mt-1 text-[11px] text-zinc-400">
-                      Bấm để xem hoặc mở liên kết gốc
-                    </span>
+              />
+            ))}
+          </div>
+        ) : photos.length === 0 ? (
+          <div className="rounded-2xl border border-zinc-200 bg-white p-12 text-center text-sm text-zinc-500">
+            Chưa có ảnh nào được đăng tải.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {photos.map((photo, index) => {
+              const showFallback =
+                failedPhotoIds[photo.id] || isGooglePhotosShareUrl(photo.imageUrl);
+              return (
+                <button
+                  key={photo.id}
+                  type="button"
+                  onClick={() => setActivePhotoIndex(index)}
+                  className={`group relative overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-900 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${
+                    index === 0 ? 'sm:row-span-2 min-h-[420px]' : 'aspect-[4/3]'
+                  }`}
+                >
+                  {!showFallback ? (
+                    <img
+                      src={resolveAssetUrl(photo.imageUrl)}
+                      alt={photo.title}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      onError={() =>
+                        setFailedPhotoIds((prev) => ({
+                          ...prev,
+                          [photo.id]: true,
+                        }))
+                      }
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-zinc-800 to-zinc-950 p-6 text-center text-zinc-300">
+                      <Camera className="mb-2 h-7 w-7 text-zinc-400" aria-hidden="true" />
+                      <span className="text-xs font-medium text-zinc-200">
+                        Ảnh chia sẻ qua Google Photos
+                      </span>
+                      <span className="mt-1 text-[11px] text-zinc-400">
+                        Bấm để xem hoặc mở liên kết gốc
+                      </span>
+                    </div>
+                  )}
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-5 text-white">
+                    <p className="font-display text-base font-semibold">
+                      {photo.title}
+                    </p>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-300">
+                      <span>{photo.location}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono tabular-nums">
+                        {photo.focalLength} {photo.aperture} · {photo.iso}
+                      </span>
+                    </div>
                   </div>
-                )}
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-5 text-white">
-                <p className="font-display text-base font-semibold">
-                  {photo.title}
-                </p>
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-300">
-                  <span>{photo.location}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums">
-                    {photo.focalLength} {photo.aperture} · {photo.iso}
-                  </span>
-                </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* YouTube Embedded Section */}
@@ -209,7 +232,28 @@ export function MediaGalleryView({ photos, videos }: MediaGalleryViewProps) {
           <p className="text-xs font-medium text-red-600">{customYtError}</p>
         )}
 
-        {selectedVideo && (
+        {isLoading ? (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 animate-pulse" aria-busy="true">
+            <div className="space-y-4 lg:col-span-8">
+              <div className="aspect-video rounded-2xl bg-zinc-200" />
+              <div className="space-y-3 rounded-2xl border border-zinc-200 bg-white p-6">
+                <div className="h-3.5 w-40 rounded bg-zinc-200" />
+                <div className="h-6 w-2/3 rounded bg-zinc-200" />
+                <div className="h-4 w-full rounded bg-zinc-200" />
+              </div>
+            </div>
+            <div className="space-y-3 lg:col-span-4">
+              <div className="h-4 w-36 rounded bg-zinc-200" />
+              {[0, 1, 2].map((idx) => (
+                <div
+                  key={idx}
+                  className="h-20 rounded-xl border border-zinc-200 bg-white"
+                />
+              ))}
+            </div>
+          </div>
+        ) : (
+          selectedVideo && (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* Theater Player */}
             <div className="space-y-4 lg:col-span-8">
@@ -310,6 +354,7 @@ export function MediaGalleryView({ photos, videos }: MediaGalleryViewProps) {
               </div>
             </div>
           </div>
+          )
         )}
       </section>
 

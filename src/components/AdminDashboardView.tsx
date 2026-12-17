@@ -12,9 +12,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { ADMIN_EMAIL, auth, googleProvider } from '../firebase';
+import {
+  MERMAID_FLOWCHART_SNIPPET,
+  MERMAID_SEQUENCE_SNIPPET,
+} from '../utils/mermaidSnippets';
+import { MarkdownRenderer } from './MarkdownRenderer';
 import {
   removePhoto,
   removePost,
@@ -977,9 +980,49 @@ export function AdminDashboardView({
 
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
-                    Nội dung Markdown
-                  </label>
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-medium text-zinc-600">
+                      Nội dung Markdown
+                    </label>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPostForm({
+                            ...postForm,
+                            content: `${postForm.content}\n\n## Tiêu đề mục mới\n\nNội dung...`,
+                          })
+                        }
+                        className="rounded border border-zinc-200 px-2 py-0.5 text-zinc-700 cursor-pointer hover:bg-zinc-100"
+                      >
+                        + H2
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPostForm({
+                            ...postForm,
+                            content: `${postForm.content}\n\n${MERMAID_FLOWCHART_SNIPPET}`,
+                          })
+                        }
+                        className="rounded border border-zinc-200 px-2 py-0.5 font-medium text-[#2563EB] cursor-pointer hover:bg-blue-50"
+                      >
+                        + Flowchart
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPostForm({
+                            ...postForm,
+                            content: `${postForm.content}\n\n${MERMAID_SEQUENCE_SNIPPET}`,
+                          })
+                        }
+                        className="rounded border border-zinc-200 px-2 py-0.5 font-medium text-[#2563EB] cursor-pointer hover:bg-blue-50"
+                      >
+                        + Sequence
+                      </button>
+                    </div>
+                  </div>
                   <textarea
                     rows={16}
                     value={postForm.content}
@@ -989,15 +1032,11 @@ export function AdminDashboardView({
                     className="w-full rounded-xl border border-zinc-200 bg-[#FAFAFA] p-4 font-mono text-sm leading-relaxed focus:border-[#2563EB] focus:outline-none"
                   />
                 </div>
-                <div className="max-h-[420px] overflow-y-auto rounded-xl border border-zinc-200 bg-white p-5">
+                <div className="max-h-[450px] overflow-y-auto rounded-xl border border-zinc-200 bg-white p-5">
                   <div className="mb-3 text-xs font-medium text-zinc-400">
-                    Xem trước Markdown
+                    Xem trước Markdown & Mermaid
                   </div>
-                  <div className="markdown-body">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                      {postForm.content}
-                    </ReactMarkdown>
-                  </div>
+                  <MarkdownRenderer content={postForm.content} />
                 </div>
               </div>
 
@@ -1165,21 +1204,71 @@ export function AdminDashboardView({
                     className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
                   />
                 </div>
-                <div className="md:col-span-2">
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
-                    Mô tả chi tiết
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={productForm.description}
-                    onChange={(e) =>
-                      setProductForm({
-                        ...productForm,
-                        description: e.target.value,
-                      })
-                    }
-                    className="w-full rounded-lg border border-zinc-200 p-3 text-sm"
-                  />
+                <div className="md:col-span-2 grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <div>
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-medium text-zinc-600">
+                        Mô tả chi tiết (Hỗ trợ Markdown & Mermaid) ·{' '}
+                        <span className="font-mono tabular-nums text-zinc-400">
+                          {productForm.description.length}/2500
+                        </span>
+                      </label>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setProductForm({
+                              ...productForm,
+                              description: productForm.description
+                                ? `${productForm.description}\n\n${MERMAID_FLOWCHART_SNIPPET}`
+                                : MERMAID_FLOWCHART_SNIPPET,
+                            })
+                          }
+                          className="rounded border border-zinc-200 px-2 py-0.5 font-medium text-[#2563EB] cursor-pointer hover:bg-blue-50"
+                        >
+                          + Flowchart
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setProductForm({
+                              ...productForm,
+                              description: productForm.description
+                                ? `${productForm.description}\n\n${MERMAID_SEQUENCE_SNIPPET}`
+                                : MERMAID_SEQUENCE_SNIPPET,
+                            })
+                          }
+                          className="rounded border border-zinc-200 px-2 py-0.5 font-medium text-[#2563EB] cursor-pointer hover:bg-blue-50"
+                        >
+                          + Sequence
+                        </button>
+                      </div>
+                    </div>
+                    <textarea
+                      rows={10}
+                      maxLength={2500}
+                      value={productForm.description}
+                      onChange={(e) =>
+                        setProductForm({
+                          ...productForm,
+                          description: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-xl border border-zinc-200 bg-[#FAFAFA] p-3.5 font-mono text-sm leading-relaxed focus:border-[#2563EB] focus:outline-none"
+                    />
+                  </div>
+                  <div className="max-h-[290px] overflow-y-auto rounded-xl border border-zinc-200 bg-white p-4">
+                    <div className="mb-2 text-xs font-medium text-zinc-400">
+                      Xem trước mô tả sản phẩm
+                    </div>
+                    {productForm.description.trim() ? (
+                      <MarkdownRenderer content={productForm.description} />
+                    ) : (
+                      <p className="text-xs text-zinc-400">
+                        Nhập mô tả Markdown hoặc chèn sơ đồ Mermaid để xem trước tại đây.
+                      </p>
+                    )}
+                  </div>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-zinc-600">

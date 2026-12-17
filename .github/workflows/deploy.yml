@@ -36,6 +36,7 @@ jobs:
       - name: Build static site
         env:
           VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
+          VITE_SITE_URL: ${{ steps.pages.outputs.page_url }}
         run: npm run build
 
       - name: Ensure .nojekyll exists in dist

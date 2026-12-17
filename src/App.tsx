@@ -1,5 +1,5 @@
 import { User, onAuthStateChanged } from 'firebase/auth';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { BlogView } from './components/BlogView';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -33,6 +33,7 @@ import {
   SiteProfileData,
   VideoItem,
 } from './types';
+import { resolveAssetUrl } from './utils/assetUrl';
 import {
   DeepLinkTarget,
   buildSectionPath,
@@ -64,14 +65,15 @@ export default function App() {
     user && user.email === ADMIN_EMAIL && user.emailVerified,
   );
 
-  // CMS Content states (initialized with clean defaults, seamlessly upgraded by Firestore)
+  // CMS Content states (start empty while loading from Firestore to prevent sample data flash)
   const [profile, setProfile] = useState<SiteProfileData>(DEFAULT_SITE_PROFILE);
-  const [products, setProducts] = useState<ProductItem[]>(PRODUCTS);
+  const [products, setProducts] = useState<ProductItem[]>([]);
   const [cloudPosts, setCloudPosts] = useState<BlogPost[] | null>(null);
-  const [photos, setPhotos] = useState<PhotoItem[]>(MOBILE_PHOTOS);
-  const [videos, setVideos] = useState<VideoItem[]>(YOUTUBE_VIDEOS);
+  const [photos, setPhotos] = useState<PhotoItem[]>([]);
+  const [videos, setVideos] = useState<VideoItem[]>([]);
   const [hasCloudData, setHasCloudData] = useState(false);
   const [cloudLoaded, setCloudLoaded] = useState(false);
+  const fetchedForAdminRef = useRef<boolean | null>(null);
 
   const [localDraftPosts, setLocalDraftPosts] = useState<BlogPost[]>(() => {
     try {
@@ -102,61 +104,107 @@ export default function App() {
     return unsubscribe;
   }, []);
 
-  const refreshFromCloud = useCallback(async () => {
-    try {
-      const [
-        cloudProfile,
-        fetchedProducts,
-        fetchedPosts,
-        fetchedPhotos,
-        fetchedVideos,
-      ] = await Promise.all([
-        fetchSiteProfile().catch(() => null),
-        fetchProducts(isAdmin).catch(() => null),
-        fetchPosts(isAdmin).catch(() => null),
-        fetchPhotos(isAdmin).catch(() => null),
-        fetchVideos(isAdmin).catch(() => null),
-      ]);
+  const refreshFromCloud = useCallback(
+    async (includeDraftsOverride?: boolean) => {
+      const includeDrafts = includeDraftsOverride ?? isAdmin;
+      try {
+        const [
+          cloudProfile,
+          fetchedProducts,
+          fetchedPosts,
+          fetchedPhotos,
+          fetchedVideos,
+        ] = await Promise.all([
+          fetchSiteProfile().catch(() => null),
+          fetchProducts(includeDrafts).catch(() => null),
+          fetchPosts(includeDrafts).catch(() => null),
+          fetchPhotos(includeDrafts).catch(() => null),
+          fetchVideos(includeDrafts).catch(() => null),
+        ]);
 
-      let foundAny = false;
-      if (cloudProfile) {
-        setProfile(cloudProfile);
-        foundAny = true;
+        let foundAny = false;
+        if (cloudProfile) {
+          setProfile(cloudProfile);
+          foundAny = true;
+        }
+        if (fetchedProducts && fetchedProducts.length > 0) {
+          setProducts(fetchedProducts);
+          foundAny = true;
+        } else {
+          setProducts([]);
+        }
+        if (fetchedPosts && fetchedPosts.length > 0) {
+          setCloudPosts(fetchedPosts);
+          foundAny = true;
+        } else {
+          setCloudPosts(null);
+        }
+        if (fetchedPhotos && fetchedPhotos.length > 0) {
+          setPhotos(fetchedPhotos);
+          foundAny = true;
+        } else {
+          setPhotos([]);
+        }
+        if (fetchedVideos && fetchedVideos.length > 0) {
+          setVideos(fetchedVideos);
+          foundAny = true;
+        } else {
+          setVideos([]);
+        }
+        setHasCloudData(foundAny);
+      } catch {
+        // Keep empty/fallback handling after cloudLoaded is marked true
+      } finally {
+        setCloudLoaded(true);
       }
-      if (fetchedProducts && fetchedProducts.length > 0) {
-        setProducts(fetchedProducts);
-        foundAny = true;
-      }
-      if (fetchedPosts && fetchedPosts.length > 0) {
-        setCloudPosts(fetchedPosts);
-        foundAny = true;
-      } else {
-        setCloudPosts(null);
-      }
-      if (fetchedPhotos && fetchedPhotos.length > 0) {
-        setPhotos(fetchedPhotos);
-        foundAny = true;
-      }
-      if (fetchedVideos && fetchedVideos.length > 0) {
-        setVideos(fetchedVideos);
-        foundAny = true;
-      }
-      setHasCloudData(foundAny);
-    } catch {
-      // Keep fallback starter data if cloud read fails
-    } finally {
-      setCloudLoaded(true);
+    },
+    [isAdmin],
+  );
+
+  // Start fetching public published content immediately on mount without waiting for Auth
+  useEffect(() => {
+    if (fetchedForAdminRef.current === null) {
+      fetchedForAdminRef.current = false;
+      refreshFromCloud(false);
     }
-  }, [isAdmin]);
+  }, [refreshFromCloud]);
 
+  // If auth resolves to admin, silently re-fetch including drafts
   useEffect(() => {
     if (!authReady) return;
-    refreshFromCloud();
-  }, [authReady, refreshFromCloud]);
+    if (isAdmin && fetchedForAdminRef.current !== true) {
+      fetchedForAdminRef.current = true;
+      refreshFromCloud(true);
+    }
+  }, [authReady, isAdmin, refreshFromCloud]);
 
-  const allPosts = cloudPosts
-    ? [...localDraftPosts, ...cloudPosts]
-    : [...localDraftPosts, ...INITIAL_BLOG_POSTS];
+  const isLoadingContent = !cloudLoaded;
+
+  const effectiveProducts = !cloudLoaded
+    ? []
+    : hasCloudData
+      ? products
+      : PRODUCTS;
+
+  const effectivePosts = !cloudLoaded
+    ? localDraftPosts
+    : hasCloudData
+      ? [...localDraftPosts, ...(cloudPosts ?? [])]
+      : [...localDraftPosts, ...INITIAL_BLOG_POSTS];
+
+  const effectivePhotos = !cloudLoaded
+    ? []
+    : hasCloudData
+      ? photos
+      : MOBILE_PHOTOS;
+
+  const effectiveVideos = !cloudLoaded
+    ? []
+    : hasCloudData
+      ? videos
+      : YOUTUBE_VIDEOS;
+
+  const allPosts = effectivePosts;
 
   useEffect(() => {
     if (!pendingTarget) return;
@@ -172,7 +220,7 @@ export default function App() {
         setPendingTarget(null);
       }
     } else if (pendingTarget.type === 'product') {
-      const matched = products.find((p) => p.id === pendingTarget.value);
+      const matched = effectiveProducts.find((p) => p.id === pendingTarget.value);
       if (matched) {
         setSelectedProduct(matched);
         setActiveSection('products');
@@ -181,7 +229,7 @@ export default function App() {
         setPendingTarget(null);
       }
     }
-  }, [pendingTarget, allPosts, products, cloudLoaded]);
+  }, [pendingTarget, allPosts, effectiveProducts, cloudLoaded]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -221,14 +269,51 @@ export default function App() {
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
+
+    const defaultDesc =
+      profile.bio ||
+      'Trang tổng quan cá nhân của CurveCode: giới thiệu sản phẩm phần mềm, bài viết Markdown về kiến thức máy tính, công thức nấu ăn, thư viện ảnh điện thoại và video YouTube.';
+    const defaultImg = `${window.location.origin}${resolveAssetUrl(profile.heroImage || 'og-cover.jpg')}`;
+
+    let nextTitle = DEFAULT_PAGE_TITLE;
+    let nextDesc = defaultDesc;
+    let nextImage = defaultImg;
+
     if (activeSection === 'blog' && selectedPost) {
-      document.title = `${selectedPost.title} — ${profile.brand}`;
+      nextTitle = `${selectedPost.title} — ${profile.brand}`;
+      nextDesc = selectedPost.excerpt || defaultDesc;
+      if (selectedPost.coverImage) {
+        const resolved = resolveAssetUrl(selectedPost.coverImage);
+        nextImage = resolved.startsWith('http')
+          ? resolved
+          : `${window.location.origin}${resolved}`;
+      }
     } else if (activeSection === 'products' && selectedProduct) {
-      document.title = `${selectedProduct.name} — ${profile.brand}`;
-    } else {
-      document.title = DEFAULT_PAGE_TITLE;
+      nextTitle = `${selectedProduct.name} — ${profile.brand}`;
+      nextDesc = selectedProduct.tagline || selectedProduct.description || defaultDesc;
+      if (selectedProduct.imageUrl) {
+        const resolved = resolveAssetUrl(selectedProduct.imageUrl);
+        nextImage = resolved.startsWith('http')
+          ? resolved
+          : `${window.location.origin}${resolved}`;
+      }
     }
-  }, [activeSection, selectedPost, selectedProduct, profile.brand]);
+
+    document.title = nextTitle;
+
+    const setMeta = (selector: string, content: string) => {
+      const el = document.querySelector(selector);
+      if (el) el.setAttribute('content', content);
+    };
+
+    setMeta('meta[name="description"]', nextDesc);
+    setMeta('meta[property="og:title"]', nextTitle);
+    setMeta('meta[property="og:description"]', nextDesc);
+    setMeta('meta[property="og:image"]', nextImage);
+    setMeta('meta[name="twitter:title"]', nextTitle);
+    setMeta('meta[name="twitter:description"]', nextDesc);
+    setMeta('meta[name="twitter:image"]', nextImage);
+  }, [activeSection, selectedPost, selectedProduct, profile.brand, profile.bio, profile.heroImage]);
 
   const handleSelectSection = (section: NavSection) => {
     setPendingTarget(null);
@@ -296,10 +381,11 @@ export default function App() {
           {activeSection === 'overview' && (
             <OverviewSection
               profile={profile}
-              products={products}
-              posts={allPosts}
-              photos={photos}
-              videos={videos}
+              products={effectiveProducts}
+              posts={effectivePosts}
+              photos={effectivePhotos}
+              videos={effectiveVideos}
+              isLoading={isLoadingContent}
               onNavigate={handleSelectSection}
               onSelectPost={handleOpenPostFromOverview}
               onSelectProduct={handleOpenProductFromOverview}
@@ -308,16 +394,19 @@ export default function App() {
 
           {activeSection === 'products' && (
             <ProductsView
-              products={products}
+              products={effectiveProducts}
               selectedProduct={selectedProduct}
+              isLoading={isLoadingContent}
               onSelectProduct={handleSelectProduct}
             />
           )}
 
           {activeSection === 'blog' && (
             <BlogView
-              posts={allPosts}
+              posts={effectivePosts}
               selectedPost={selectedPost}
+              isLoading={isLoadingContent}
+              isResolvingArticle={pendingTarget?.type === 'post'}
               onSelectPost={handleSelectPost}
               onOpenComposer={() => setComposerOpen(true)}
               onDeletePost={handleDeleteLocalDraft}
@@ -325,7 +414,11 @@ export default function App() {
           )}
 
           {activeSection === 'media' && (
-            <MediaGalleryView photos={photos} videos={videos} />
+            <MediaGalleryView
+              photos={effectivePhotos}
+              videos={effectiveVideos}
+              isLoading={isLoadingContent}
+            />
           )}
 
           {activeSection === 'admin' && (
@@ -334,12 +427,12 @@ export default function App() {
               authReady={authReady}
               isAdmin={isAdmin}
               profile={profile}
-              products={products}
-              posts={cloudPosts ?? INITIAL_BLOG_POSTS}
-              photos={photos}
-              videos={videos}
+              products={effectiveProducts}
+              posts={cloudPosts ?? (hasCloudData ? [] : INITIAL_BLOG_POSTS)}
+              photos={effectivePhotos}
+              videos={effectiveVideos}
               hasCloudData={hasCloudData}
-              onRefreshFromCloud={refreshFromCloud}
+              onRefreshFromCloud={() => refreshFromCloud()}
             />
           )}
         </main>

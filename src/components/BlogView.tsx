@@ -8,8 +8,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { BlogCategory, BlogPost } from '../types';
 import {
   buildMarkdownDocument,
@@ -17,11 +15,14 @@ import {
 } from '../utils/markdownExport';
 import { resolveAssetUrl } from '../utils/assetUrl';
 import { buildShareUrl } from '../utils/shareUrl';
+import { MarkdownRenderer } from './MarkdownRenderer';
 import { CopyLinkButton, ShareBar } from './ShareBar';
 
 interface BlogViewProps {
   posts: BlogPost[];
   selectedPost: BlogPost | null;
+  isLoading?: boolean;
+  isResolvingArticle?: boolean;
   onSelectPost: (post: BlogPost | null) => void;
   onOpenComposer: () => void;
   onDeletePost: (postId: string) => void;
@@ -36,6 +37,8 @@ const CATEGORY_TABS: { id: BlogCategory; label: string }[] = [
 export function BlogView({
   posts,
   selectedPost,
+  isLoading = false,
+  isResolvingArticle = false,
   onSelectPost,
   onOpenComposer,
   onDeletePost,
@@ -75,6 +78,28 @@ export function BlogView({
       downloadPostAsMarkdown(post);
     }
   };
+
+  if (!selectedPost && isLoading && isResolvingArticle) {
+    return (
+      <article className="mx-auto max-w-3xl py-10 animate-pulse" aria-busy="true">
+        <div className="mb-8 h-5 w-44 rounded bg-zinc-200" />
+        <div className="space-y-4 border-b border-zinc-200 pb-8">
+          <div className="h-4 w-56 rounded bg-zinc-200" />
+          <div className="h-10 w-full rounded-lg bg-zinc-200" />
+          <div className="h-10 w-4/5 rounded-lg bg-zinc-200" />
+          <div className="h-5 w-full rounded bg-zinc-200" />
+          <div className="h-5 w-3/4 rounded bg-zinc-200" />
+        </div>
+        <div className="my-8 h-72 w-full rounded-2xl bg-zinc-200" />
+        <div className="space-y-3">
+          <div className="h-4 w-full rounded bg-zinc-200" />
+          <div className="h-4 w-11/12 rounded bg-zinc-200" />
+          <div className="h-4 w-full rounded bg-zinc-200" />
+          <div className="h-4 w-2/3 rounded bg-zinc-200" />
+        </div>
+      </article>
+    );
+  }
 
   if (selectedPost) {
     return (
@@ -191,11 +216,7 @@ export function BlogView({
           </div>
         )}
 
-        <div className="markdown-body mt-8">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>
-            {selectedPost.content}
-          </ReactMarkdown>
-        </div>
+        <MarkdownRenderer content={selectedPost.content} className="mt-8" />
 
         <div className="mt-10 border-t border-zinc-200 pt-8">
           <ShareBar
@@ -276,7 +297,24 @@ export function BlogView({
       </div>
 
       {/* Article List */}
-      {filteredPosts.length === 0 ? (
+      {isLoading ? (
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2" aria-busy="true">
+          {[0, 1, 2, 3].map((idx) => (
+            <div
+              key={idx}
+              className="flex flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white animate-pulse"
+            >
+              <div className="h-48 w-full bg-zinc-200" />
+              <div className="space-y-3 p-6">
+                <div className="h-3.5 w-44 rounded bg-zinc-200" />
+                <div className="h-6 w-4/5 rounded bg-zinc-200" />
+                <div className="h-4 w-full rounded bg-zinc-200" />
+                <div className="h-4 w-3/4 rounded bg-zinc-200" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : filteredPosts.length === 0 ? (
         <div className="rounded-2xl border border-zinc-200 bg-white p-12 text-center">
           <p className="font-display text-lg font-semibold text-[#111315]">
             Không tìm thấy bài viết phù hợp
@@ -308,6 +346,7 @@ export function BlogView({
                   <img
                     src={resolveAssetUrl(post.coverImage)}
                     alt={post.title}
+                    loading="lazy"
                     referrerPolicy="no-referrer"
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   />

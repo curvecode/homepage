@@ -1,13 +1,16 @@
 import { Download, Save, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { BlogPost } from '../types';
 import {
   downloadPostAsMarkdown,
   extractYoutubeId,
   slugifyVietnamese,
 } from '../utils/markdownExport';
+import {
+  MERMAID_FLOWCHART_SNIPPET,
+  MERMAID_SEQUENCE_SNIPPET,
+} from '../utils/mermaidSnippets';
+import { MarkdownRenderer } from './MarkdownRenderer';
 
 interface MarkdownComposerModalProps {
   isOpen: boolean;
@@ -284,6 +287,20 @@ export function MarkdownComposerModal({
               >
                 Bảng
               </button>
+              <button
+                type="button"
+                onClick={() => insertSnippet(MERMAID_FLOWCHART_SNIPPET)}
+                className="rounded border border-zinc-200 px-2 py-1 text-[#2563EB] cursor-pointer hover:bg-blue-50"
+              >
+                Flowchart (Mermaid)
+              </button>
+              <button
+                type="button"
+                onClick={() => insertSnippet(MERMAID_SEQUENCE_SNIPPET)}
+                className="rounded border border-zinc-200 px-2 py-1 text-[#2563EB] cursor-pointer hover:bg-blue-50"
+              >
+                Sequence (Mermaid)
+              </button>
             </div>
             <textarea
               aria-label="Nội dung Markdown"
@@ -310,11 +327,7 @@ export function MarkdownComposerModal({
                 />
               </div>
             )}
-            <div className="markdown-body mt-4">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                {content}
-              </ReactMarkdown>
-            </div>
+            <MarkdownRenderer content={content} className="mt-4" />
           </div>
         </div>
 
