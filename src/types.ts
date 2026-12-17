@@ -38,6 +38,7 @@ export interface ProductItem {
   highlights: string[];
   published?: boolean;
   authorId?: string;
+  authorName?: string;
 }
 
 export type BlogCategory = 'all' | 'computer-science' | 'cooking';
@@ -57,6 +58,7 @@ export interface BlogPost {
   content: string;
   published?: boolean;
   authorId?: string;
+  authorName?: string;
   isUserCreated?: boolean;
 }
 
@@ -75,6 +77,7 @@ export interface PhotoItem {
   story: string;
   published?: boolean;
   authorId?: string;
+  authorName?: string;
 }
 
 export interface VideoItem {
@@ -87,6 +90,22 @@ export interface VideoItem {
   description: string;
   published?: boolean;
   authorId?: string;
+  authorName?: string;
+}
+
+export type CollaboratorRole = 'editor' | 'admin';
+export type CmsRole = 'owner' | CollaboratorRole;
+export type CollaboratorStatus = 'active' | 'revoked';
+
+export interface CollaboratorInvite {
+  id: string;
+  email: string;
+  displayName: string;
+  role: CollaboratorRole;
+  status: CollaboratorStatus;
+  invitedBy: string;
+  invitedByEmail: string;
+  createdAt?: string;
 }
 
 export interface SocialLink {

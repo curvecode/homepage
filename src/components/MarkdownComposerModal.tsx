@@ -14,6 +14,7 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 
 interface MarkdownComposerModalProps {
   isOpen: boolean;
+  defaultAuthorName?: string;
   onClose: () => void;
   onPublishDraft: (post: BlogPost) => void;
 }
@@ -37,10 +38,12 @@ function helloCurveCode(topic: string) {
 
 export function MarkdownComposerModal({
   isOpen,
+  defaultAuthorName = 'CurveCode',
   onClose,
   onPublishDraft,
 }: MarkdownComposerModalProps) {
   const [title, setTitle] = useState('');
+  const [authorName, setAuthorName] = useState(defaultAuthorName);
   const [category, setCategory] = useState<'computer-science' | 'cooking'>(
     'computer-science',
   );
@@ -49,6 +52,12 @@ export function MarkdownComposerModal({
   const [youtubeInput, setYoutubeInput] = useState('');
   const [content, setContent] = useState(DEFAULT_TEMPLATE);
   const [errorMessage, setErrorMessage] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setAuthorName((prev) => prev || defaultAuthorName);
+    }
+  }, [isOpen, defaultAuthorName]);
 
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
@@ -101,6 +110,7 @@ export function MarkdownComposerModal({
       youtubeId: parsedYt ?? undefined,
       tags: tags.length > 0 ? tags : ['Markdown'],
       content,
+      authorName: authorName.trim() || defaultAuthorName,
       isUserCreated: true,
     };
   };
@@ -209,7 +219,7 @@ export function MarkdownComposerModal({
             />
           </div>
 
-          <div className="md:col-span-8">
+          <div className="md:col-span-5">
             <label
               htmlFor="md-excerpt"
               className="mb-1 block text-xs font-medium text-zinc-600"
@@ -222,6 +232,23 @@ export function MarkdownComposerModal({
               value={excerpt}
               onChange={(e) => setExcerpt(e.target.value)}
               placeholder="Tóm tắt ngắn gọn nội dung chính của bài viết..."
+              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none"
+            />
+          </div>
+
+          <div className="md:col-span-3">
+            <label
+              htmlFor="md-author"
+              className="mb-1 block text-xs font-medium text-zinc-600"
+            >
+              Tác giả (Author)
+            </label>
+            <input
+              id="md-author"
+              type="text"
+              value={authorName}
+              onChange={(e) => setAuthorName(e.target.value)}
+              placeholder={defaultAuthorName}
               className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none"
             />
           </div>

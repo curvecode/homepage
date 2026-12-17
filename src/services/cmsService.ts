@@ -22,6 +22,9 @@ import {
 import { OperationType, db, handleFirestoreError } from '../firebase';
 import {
   BlogPost,
+  CollaboratorInvite,
+  CollaboratorRole,
+  CollaboratorStatus,
   PhotoItem,
   ProductItem,
   SiteProfileData,
@@ -160,6 +163,10 @@ export async function fetchProducts(
         highlights: Array.isArray(d.highlights) ? d.highlights : [],
         published: d.published !== false,
         authorId: d.authorId,
+        authorName:
+          typeof d.authorName === 'string' && d.authorName.trim()
+            ? d.authorName.trim()
+            : undefined,
       };
     });
   } catch (error) {
@@ -202,6 +209,9 @@ export async function saveProduct(
   }
   if (product.demoUrl?.trim()) {
     baseFields.demoUrl = clampStr(product.demoUrl, 300);
+  }
+  if (product.authorName !== undefined) {
+    baseFields.authorName = clampStr(product.authorName, 80);
   }
 
   try {
@@ -258,6 +268,10 @@ export async function fetchPosts(
         content: d.content,
         published: d.published !== false,
         authorId: d.authorId,
+        authorName:
+          typeof d.authorName === 'string' && d.authorName.trim()
+            ? d.authorName.trim()
+            : undefined,
       };
     });
   } catch (error) {
@@ -303,6 +317,9 @@ export async function savePost(
   }
   if (post.youtubeId?.trim()) {
     baseFields.youtubeId = clampStr(post.youtubeId, 32);
+  }
+  if (post.authorName !== undefined) {
+    baseFields.authorName = clampStr(post.authorName, 80);
   }
 
   try {
@@ -359,6 +376,10 @@ export async function fetchPhotos(
         story: d.story,
         published: d.published !== false,
         authorId: d.authorId,
+        authorName:
+          typeof d.authorName === 'string' && d.authorName.trim()
+            ? d.authorName.trim()
+            : undefined,
       };
     });
   } catch (error) {
@@ -375,7 +396,7 @@ export async function savePhoto(
   const path = `photos/${docId}`;
   const ref = doc(db, 'photos', docId);
 
-  const baseFields = {
+  const baseFields: Record<string, unknown> = {
     title: clampStr(photo.title, 160) || 'Ảnh điện thoại',
     location: clampStr(photo.location, 140) || 'Việt Nam',
     capturedAt: clampStr(photo.capturedAt, 60) || 'Hôm nay',
@@ -390,6 +411,10 @@ export async function savePhoto(
     published: photo.published !== false,
     updatedAt: serverTimestamp(),
   };
+
+  if (photo.authorName !== undefined) {
+    baseFields.authorName = clampStr(photo.authorName, 80);
+  }
 
   try {
     const existingSnap = isNew ? null : await getDoc(ref);
@@ -440,6 +465,10 @@ export async function fetchVideos(
         description: d.description,
         published: d.published !== false,
         authorId: d.authorId,
+        authorName:
+          typeof d.authorName === 'string' && d.authorName.trim()
+            ? d.authorName.trim()
+            : undefined,
       };
     });
   } catch (error) {
@@ -456,7 +485,7 @@ export async function saveVideo(
   const path = `videos/${docId}`;
   const ref = doc(db, 'videos', docId);
 
-  const baseFields = {
+  const baseFields: Record<string, unknown> = {
     youtubeId: clampStr(video.youtubeId, 32),
     title: clampStr(video.title, 200) || 'Video YouTube',
     category: clampStr(video.category, 80) || 'Chung',
@@ -466,6 +495,10 @@ export async function saveVideo(
     published: video.published !== false,
     updatedAt: serverTimestamp(),
   };
+
+  if (video.authorName !== undefined) {
+    baseFields.authorName = clampStr(video.authorName, 80);
+  }
 
   try {
     const existingSnap = isNew ? null : await getDoc(ref);
@@ -493,19 +526,151 @@ export async function removeVideo(id: string): Promise<void> {
   }
 }
 
-export async function seedStarterContentToFirestore(uid: string): Promise<void> {
+export function normalizeCollaboratorEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+export function isValidCollaboratorEmail(email: string): boolean {
+  const normalized = normalizeCollaboratorEmail(email);
+  return /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(normalized);
+}
+
+export async function fetchMyCollaboratorAccess(
+  email: string,
+): Promise<CollaboratorInvite | null> {
+  const normalized = normalizeCollaboratorEmail(email);
+  if (!isValidCollaboratorEmail(normalized)) return null;
+  const path = `collaborators/${normalized}`;
+  try {
+    const snap = await getDoc(doc(db, 'collaborators', normalized));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    if (d.status !== 'active') return null;
+    return {
+      id: snap.id,
+      email: d.email || snap.id,
+      displayName: d.displayName || '',
+      role: d.role === 'admin' ? 'admin' : 'editor',
+      status: d.status === 'revoked' ? 'revoked' : 'active',
+      invitedBy: d.invitedBy || '',
+      invitedByEmail: d.invitedByEmail || '',
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function fetchCollaborators(): Promise<CollaboratorInvite[]> {
+  const path = 'collaborators';
+  try {
+    const snap = await getDocs(query(collection(db, 'collaborators'), limit(50)));
+    return snap.docs.map((docSnap) => {
+      const d = docSnap.data();
+      let createdAtStr: string | undefined;
+      if (d.createdAt && typeof d.createdAt.toDate === 'function') {
+        createdAtStr = d.createdAt.toDate().toLocaleDateString('vi-VN', {
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+        });
+      }
+      return {
+        id: docSnap.id,
+        email: d.email || docSnap.id,
+        displayName: d.displayName || '',
+        role: d.role === 'admin' ? 'admin' : 'editor',
+        status: d.status === 'revoked' ? 'revoked' : 'active',
+        invitedBy: d.invitedBy || '',
+        invitedByEmail: d.invitedByEmail || '',
+        createdAt: createdAtStr,
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveCollaboratorInvite(
+  input: {
+    email: string;
+    displayName?: string;
+    role: CollaboratorRole;
+    status?: CollaboratorStatus;
+  },
+  inviterUid: string,
+  inviterEmail: string,
+): Promise<CollaboratorInvite> {
+  const normalized = normalizeCollaboratorEmail(input.email);
+  if (!isValidCollaboratorEmail(normalized)) {
+    throw new Error('Địa chỉ email cộng tác viên không hợp lệ.');
+  }
+  const path = `collaborators/${normalized}`;
+  const ref = doc(db, 'collaborators', normalized);
+  const displayName = clampStr(input.displayName, 80);
+  const status: CollaboratorStatus = input.status ?? 'active';
+
+  try {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        displayName,
+        role: input.role,
+        status,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        email: normalized,
+        displayName,
+        role: input.role,
+        status,
+        invitedBy: inviterUid,
+        invitedByEmail: normalizeCollaboratorEmail(inviterEmail),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    return {
+      id: normalized,
+      email: normalized,
+      displayName,
+      role: input.role,
+      status,
+      invitedBy: inviterUid,
+      invitedByEmail: normalizeCollaboratorEmail(inviterEmail),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function removeCollaboratorInvite(email: string): Promise<void> {
+  const normalized = normalizeCollaboratorEmail(email);
+  const path = `collaborators/${normalized}`;
+  try {
+    await deleteDoc(doc(db, 'collaborators', normalized));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function seedStarterContentToFirestore(
+  uid: string,
+  authorName = 'CurveCode',
+): Promise<void> {
   await saveSiteProfile(DEFAULT_SITE_PROFILE, uid);
 
   for (const product of PRODUCTS) {
-    await saveProduct({ ...product, published: true }, uid, true);
+    await saveProduct({ ...product, published: true, authorName }, uid, true);
   }
   for (const post of INITIAL_BLOG_POSTS) {
-    await savePost({ ...post, published: true }, uid, true);
+    await savePost({ ...post, published: true, authorName }, uid, true);
   }
   for (const photo of MOBILE_PHOTOS) {
-    await savePhoto({ ...photo, published: true }, uid, true);
+    await savePhoto({ ...photo, published: true, authorName }, uid, true);
   }
   for (const video of YOUTUBE_VIDEOS) {
-    await saveVideo({ ...video, published: true }, uid, true);
+    await saveVideo({ ...video, published: true, authorName }, uid, true);
   }
 }

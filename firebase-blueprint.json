@@ -52,6 +52,7 @@
         "highlights": { "type": "array" },
         "published": { "type": "boolean" },
         "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -90,6 +91,7 @@
         "content": { "type": "string", "minLength": 1, "maxLength": 80000 },
         "published": { "type": "boolean" },
         "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -127,6 +129,7 @@
         "story": { "type": "string", "minLength": 0, "maxLength": 1200 },
         "published": { "type": "boolean" },
         "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -161,6 +164,7 @@
         "description": { "type": "string", "minLength": 0, "maxLength": 1000 },
         "published": { "type": "boolean" },
         "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -173,6 +177,31 @@
         "description",
         "published",
         "authorId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Collaborator": {
+      "title": "Collaborator",
+      "description": "Email-invited CMS collaborator with editor or co-admin role.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["editor", "admin"] },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "invitedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "invitedByEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "email",
+        "displayName",
+        "role",
+        "status",
+        "invitedBy",
+        "invitedByEmail",
         "createdAt",
         "updatedAt"
       ]
@@ -198,6 +227,10 @@
     "/videos/{videoId}": {
       "schema": { "$ref": "#/entities/YoutubeVideo" },
       "description": "Embedded YouTube video items."
+    },
+    "/collaborators/{collaboratorId}": {
+      "schema": { "$ref": "#/entities/Collaborator" },
+      "description": "Email-keyed CMS collaborator invites and role assignments."
     }
   }
 }

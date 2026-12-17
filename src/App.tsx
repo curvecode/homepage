@@ -18,6 +18,7 @@ import {
 import { ADMIN_EMAIL, auth, testConnection } from './firebase';
 import {
   DEFAULT_SITE_PROFILE,
+  fetchMyCollaboratorAccess,
   fetchPhotos,
   fetchPosts,
   fetchProducts,
@@ -27,6 +28,8 @@ import {
 } from './services/cmsService';
 import {
   BlogPost,
+  CmsRole,
+  CollaboratorInvite,
   NavSection,
   PhotoItem,
   ProductItem,
@@ -58,12 +61,24 @@ export default function App() {
   );
   const [composerOpen, setComposerOpen] = useState(false);
 
-  // Firebase Auth state
+  // Firebase Auth & Collaborator RBAC state
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
-  const isAdmin = Boolean(
-    user && user.email === ADMIN_EMAIL && user.emailVerified,
+  const [collaboratorInvite, setCollaboratorInvite] =
+    useState<CollaboratorInvite | null>(null);
+  const [checkingAccess, setCheckingAccess] = useState(false);
+
+  const isOwner = Boolean(
+    user &&
+      user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase() &&
+      user.emailVerified,
   );
+  const cmsRole: CmsRole | null = isOwner
+    ? 'owner'
+    : collaboratorInvite?.status === 'active'
+      ? collaboratorInvite.role
+      : null;
+  const canManageCms = cmsRole !== null;
 
   // CMS Content states (start empty while loading from Firestore to prevent sample data flash)
   const [profile, setProfile] = useState<SiteProfileData>(DEFAULT_SITE_PROFILE);
@@ -74,6 +89,12 @@ export default function App() {
   const [hasCloudData, setHasCloudData] = useState(false);
   const [cloudLoaded, setCloudLoaded] = useState(false);
   const fetchedForAdminRef = useRef<boolean | null>(null);
+
+  const defaultAuthorName =
+    collaboratorInvite?.displayName?.trim() ||
+    user?.displayName?.trim() ||
+    (isOwner ? profile.ownerName : user?.email?.split('@')[0]) ||
+    profile.ownerName;
 
   const [localDraftPosts, setLocalDraftPosts] = useState<BlogPost[]>(() => {
     try {
@@ -104,9 +125,35 @@ export default function App() {
     return unsubscribe;
   }, []);
 
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user || !user.emailVerified || !user.email || isOwner) {
+      setCollaboratorInvite(null);
+      setCheckingAccess(false);
+      return;
+    }
+
+    let cancelled = false;
+    setCheckingAccess(true);
+    fetchMyCollaboratorAccess(user.email)
+      .then((invite) => {
+        if (!cancelled) setCollaboratorInvite(invite);
+      })
+      .catch(() => {
+        if (!cancelled) setCollaboratorInvite(null);
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingAccess(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user, isOwner]);
+
   const refreshFromCloud = useCallback(
     async (includeDraftsOverride?: boolean) => {
-      const includeDrafts = includeDraftsOverride ?? isAdmin;
+      const includeDrafts = includeDraftsOverride ?? canManageCms;
       try {
         const [
           cloudProfile,
@@ -158,7 +205,7 @@ export default function App() {
         setCloudLoaded(true);
       }
     },
-    [isAdmin],
+    [canManageCms],
   );
 
   // Start fetching public published content immediately on mount without waiting for Auth
@@ -169,14 +216,17 @@ export default function App() {
     }
   }, [refreshFromCloud]);
 
-  // If auth resolves to admin, silently re-fetch including drafts
+  // Re-fetch with drafts when signed in as owner/collaborator, or clear drafts when signed out
   useEffect(() => {
-    if (!authReady) return;
-    if (isAdmin && fetchedForAdminRef.current !== true) {
+    if (!authReady || checkingAccess) return;
+    if (canManageCms && fetchedForAdminRef.current !== true) {
       fetchedForAdminRef.current = true;
       refreshFromCloud(true);
+    } else if (!canManageCms && fetchedForAdminRef.current === true) {
+      fetchedForAdminRef.current = false;
+      refreshFromCloud(false);
     }
-  }, [authReady, isAdmin, refreshFromCloud]);
+  }, [authReady, checkingAccess, canManageCms, refreshFromCloud]);
 
   const isLoadingContent = !cloudLoaded;
 
@@ -351,15 +401,13 @@ export default function App() {
   };
 
   const handlePublishDraft = async (newPost: BlogPost) => {
+    if (!canManageCms || !user) return;
     setPendingTarget(null);
-    if (isAdmin && user) {
-      await savePost({ ...newPost, published: true }, user.uid, true);
-      await refreshFromCloud();
-      setSelectedPost(newPost);
-    } else {
-      setLocalDraftPosts((prev) => [newPost, ...prev]);
-      setSelectedPost(newPost);
-    }
+    const authorName = newPost.authorName?.trim() || defaultAuthorName;
+    const savedPost: BlogPost = { ...newPost, authorName, published: true };
+    await savePost(savedPost, user.uid, true);
+    await refreshFromCloud();
+    setSelectedPost(savedPost);
     setActiveSection('blog');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -397,6 +445,7 @@ export default function App() {
               products={effectiveProducts}
               selectedProduct={selectedProduct}
               isLoading={isLoadingContent}
+              fallbackAuthorName={profile.ownerName}
               onSelectProduct={handleSelectProduct}
             />
           )}
@@ -407,8 +456,12 @@ export default function App() {
               selectedPost={selectedPost}
               isLoading={isLoadingContent}
               isResolvingArticle={pendingTarget?.type === 'post'}
+              canCreatePost={canManageCms}
+              fallbackAuthorName={profile.ownerName}
               onSelectPost={handleSelectPost}
-              onOpenComposer={() => setComposerOpen(true)}
+              onOpenComposer={() => {
+                if (canManageCms) setComposerOpen(true);
+              }}
               onDeletePost={handleDeleteLocalDraft}
             />
           )}
@@ -418,14 +471,16 @@ export default function App() {
               photos={effectivePhotos}
               videos={effectiveVideos}
               isLoading={isLoadingContent}
+              fallbackAuthorName={profile.ownerName}
             />
           )}
 
           {activeSection === 'admin' && (
             <AdminDashboardView
               user={user}
-              authReady={authReady}
-              isAdmin={isAdmin}
+              authReady={authReady && !checkingAccess}
+              cmsRole={cmsRole}
+              defaultAuthorName={defaultAuthorName}
               profile={profile}
               products={effectiveProducts}
               posts={cloudPosts ?? (hasCloudData ? [] : INITIAL_BLOG_POSTS)}
@@ -440,7 +495,8 @@ export default function App() {
         <Footer profile={profile} onNavigate={handleSelectSection} />
 
         <MarkdownComposerModal
-          isOpen={composerOpen}
+          isOpen={canManageCms && composerOpen}
+          defaultAuthorName={defaultAuthorName}
           onClose={() => setComposerOpen(false)}
           onPublishDraft={handlePublishDraft}
         />

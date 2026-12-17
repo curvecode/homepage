@@ -6,6 +6,7 @@ import {
   PenSquare,
   Search,
   Trash2,
+  User,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { BlogCategory, BlogPost } from '../types';
@@ -23,6 +24,8 @@ interface BlogViewProps {
   selectedPost: BlogPost | null;
   isLoading?: boolean;
   isResolvingArticle?: boolean;
+  canCreatePost?: boolean;
+  fallbackAuthorName?: string;
   onSelectPost: (post: BlogPost | null) => void;
   onOpenComposer: () => void;
   onDeletePost: (postId: string) => void;
@@ -39,6 +42,8 @@ export function BlogView({
   selectedPost,
   isLoading = false,
   isResolvingArticle = false,
+  canCreatePost = false,
+  fallbackAuthorName = 'CurveCode',
   onSelectPost,
   onOpenComposer,
   onDeletePost,
@@ -56,10 +61,13 @@ export function BlogView({
       return (
         post.title.toLowerCase().includes(normalized) ||
         post.excerpt.toLowerCase().includes(normalized) ||
+        (post.authorName || fallbackAuthorName)
+          .toLowerCase()
+          .includes(normalized) ||
         post.tags.some((t) => t.toLowerCase().includes(normalized))
       );
     });
-  }, [posts, category, query]);
+  }, [posts, category, query, fallbackAuthorName]);
 
   const handleCopyMarkdown = async (post: BlogPost) => {
     const md = buildMarkdownDocument({
@@ -67,6 +75,7 @@ export function BlogView({
       excerpt: post.excerpt,
       category: post.category,
       tags: post.tags,
+      authorName: post.authorName?.trim() || fallbackAuthorName,
       youtubeId: post.youtubeId,
       content: post.content,
     });
@@ -102,6 +111,7 @@ export function BlogView({
   }
 
   if (selectedPost) {
+    const postAuthor = selectedPost.authorName?.trim() || fallbackAuthorName;
     return (
       <article className="mx-auto max-w-3xl py-10">
         <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
@@ -168,6 +178,11 @@ export function BlogView({
           <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
             <span className="font-semibold text-[#2563EB]">
               {selectedPost.categoryLabel}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1 font-medium text-[#111315]">
+              <User className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+              <span>Author: {postAuthor}</span>
             </span>
             <span aria-hidden="true">·</span>
             <span>{selectedPost.publishedAt}</span>
@@ -242,14 +257,16 @@ export function BlogView({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenComposer}
-          className="inline-flex min-h-[42px] items-center gap-2 self-start rounded-lg bg-[#2563EB] px-4 py-2 text-sm font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer hover:bg-[#1D4ED8]"
-        >
-          <PenSquare className="h-4 w-4" aria-hidden="true" />
-          <span>Viết bài Markdown mới</span>
-        </button>
+        {canCreatePost && (
+          <button
+            type="button"
+            onClick={onOpenComposer}
+            className="inline-flex min-h-[42px] items-center gap-2 self-start rounded-lg bg-[#2563EB] px-4 py-2 text-sm font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer hover:bg-[#1D4ED8]"
+          >
+            <PenSquare className="h-4 w-4" aria-hidden="true" />
+            <span>Viết bài Markdown mới</span>
+          </button>
+        )}
       </div>
 
       {/* Filter & Search Toolbar */}
@@ -357,6 +374,10 @@ export function BlogView({
                   <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
                     <span className="font-medium text-[#2563EB]">
                       {post.categoryLabel}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-medium text-zinc-700">
+                      Author: {post.authorName?.trim() || fallbackAuthorName}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>{post.publishedAt}</span>

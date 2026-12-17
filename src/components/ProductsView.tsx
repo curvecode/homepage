@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, ExternalLink, X } from 'lucide-react';
+import { ArrowUpRight, Check, ExternalLink, User, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ProductCategory, ProductItem } from '../types';
 import { stripMarkdownPreview } from '../utils/mermaidSnippets';
@@ -11,6 +11,7 @@ interface ProductsViewProps {
   products: ProductItem[];
   selectedProduct: ProductItem | null;
   isLoading?: boolean;
+  fallbackAuthorName?: string;
   onSelectProduct: (product: ProductItem | null) => void;
 }
 
@@ -25,6 +26,7 @@ export function ProductsView({
   products,
   selectedProduct,
   isLoading = false,
+  fallbackAuthorName = 'CurveCode',
   onSelectProduct,
 }: ProductsViewProps) {
   const [filter, setFilter] = useState<ProductCategory>('all');
@@ -127,10 +129,14 @@ export function ProductsView({
 
               <div className="flex flex-1 flex-col justify-between p-6">
                 <div>
-                  <div className="flex items-center gap-2 text-xs text-zinc-500">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
                     <span>{product.categoryLabel}</span>
                     <span aria-hidden="true">·</span>
                     <span className="tabular-nums">{product.year}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-medium text-zinc-700">
+                      Author: {product.authorName?.trim() || fallbackAuthorName}
+                    </span>
                     <span aria-hidden="true">·</span>
                     <span>{product.stack.join(' · ')}</span>
                   </div>
@@ -191,8 +197,18 @@ export function ProductsView({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
-              <div className="text-xs text-zinc-500">
-                {selectedProduct.categoryLabel} · {selectedProduct.year}
+              <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+                <span>
+                  {selectedProduct.categoryLabel} · {selectedProduct.year}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 font-medium text-[#111315]">
+                  <User className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+                  <span>
+                    Author:{' '}
+                    {selectedProduct.authorName?.trim() || fallbackAuthorName}
+                  </span>
+                </span>
               </div>
               <button
                 type="button"

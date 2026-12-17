@@ -244,10 +244,14 @@ export function OverviewSection({
                 <ProductVisual product={product} className="h-56 w-full" />
                 <div className="flex flex-1 flex-col justify-between p-6">
                   <div>
-                    <div className="flex items-center gap-2 text-xs text-zinc-500">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
                       <span>{product.categoryLabel}</span>
                       <span aria-hidden="true">·</span>
                       <span className="tabular-nums">{product.year}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-medium text-zinc-700">
+                        Author: {product.authorName?.trim() || profile.ownerName}
+                      </span>
                       <span aria-hidden="true">·</span>
                       <span>{product.stack.join(' / ')}</span>
                     </div>
@@ -322,6 +326,10 @@ export function OverviewSection({
                   <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
                     <span className="font-medium text-[#2563EB]">
                       {post.categoryLabel}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-medium text-zinc-700">
+                      Author: {post.authorName?.trim() || profile.ownerName}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>{post.publishedAt}</span>
@@ -411,7 +419,8 @@ export function OverviewSection({
                       <p className="text-xs font-medium line-clamp-1">
                         {photo.title}
                       </p>
-                      <p className="text-[11px] text-zinc-300 font-mono tabular-nums">
+                      <p className="text-[11px] text-zinc-300 font-mono tabular-nums line-clamp-1">
+                        {photo.authorName?.trim() || profile.ownerName} ·{' '}
                         {photo.focalLength} · {photo.aperture}
                       </p>
                     </div>

@@ -12,6 +12,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidCollaboratorEmailId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 160 && id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -28,11 +32,30 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
-    function isAdmin() {
+    function isOwner() {
       return isVerifiedUser() && (
-        request.auth.token.email == 'curvecode@gmail.com' ||
+        request.auth.token.email.lower() == 'curvecode@gmail.com' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
+    }
+
+    function isActiveCollaborator() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/collaborators/$(request.auth.token.email.lower())) &&
+        get(/databases/$(database)/documents/collaborators/$(request.auth.token.email.lower())).data.status == 'active';
+    }
+
+    function isCollaboratorAdmin() {
+      return isActiveCollaborator() &&
+        get(/databases/$(database)/documents/collaborators/$(request.auth.token.email.lower())).data.role == 'admin';
+    }
+
+    function canManageContent() {
+      return isOwner() || isActiveCollaborator();
+    }
+
+    function isAdmin() {
+      return isOwner() || isCollaboratorAdmin();
     }
 
     function isValidString(val, minLen, maxLen) {
@@ -81,7 +104,7 @@ service cloud.firestore {
       ]) && data.keys().hasOnly([
         'name', 'tagline', 'description', 'category', 'categoryLabel',
         'year', 'stack', 'imageUrl', 'visualType', 'repoUrl', 'demoUrl',
-        'highlights', 'published', 'authorId', 'createdAt', 'updatedAt'
+        'highlights', 'published', 'authorId', 'authorName', 'createdAt', 'updatedAt'
       ]) &&
       isValidString(data.name, 1, 120) &&
       isValidString(data.tagline, 1, 280) &&
@@ -97,6 +120,7 @@ service cloud.firestore {
       isValidStringList(data.highlights, 8) &&
       data.published is bool &&
       isValidString(data.authorId, 1, 128) &&
+      isOptionalString(data, 'authorName', 80) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -109,7 +133,7 @@ service cloud.firestore {
       ]) && data.keys().hasOnly([
         'slug', 'title', 'excerpt', 'category', 'categoryLabel',
         'publishedAt', 'readingTime', 'coverImage', 'youtubeId',
-        'tags', 'content', 'published', 'authorId', 'createdAt', 'updatedAt'
+        'tags', 'content', 'published', 'authorId', 'authorName', 'createdAt', 'updatedAt'
       ]) &&
       isValidString(data.slug, 1, 160) &&
       data.slug.matches('^[a-z0-9-]+$') &&
@@ -125,6 +149,7 @@ service cloud.firestore {
       isValidString(data.content, 1, 80000) &&
       data.published is bool &&
       isValidString(data.authorId, 1, 128) &&
+      isOptionalString(data, 'authorName', 80) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -137,7 +162,7 @@ service cloud.firestore {
       ]) && data.keys().hasOnly([
         'title', 'location', 'capturedAt', 'device', 'focalLength',
         'aperture', 'shutter', 'iso', 'imageUrl', 'aspect', 'story',
-        'published', 'authorId', 'createdAt', 'updatedAt'
+        'published', 'authorId', 'authorName', 'createdAt', 'updatedAt'
       ]) &&
       isValidString(data.title, 1, 160) &&
       isValidString(data.location, 1, 140) &&
@@ -152,6 +177,7 @@ service cloud.firestore {
       isValidString(data.story, 0, 1200) &&
       data.published is bool &&
       isValidString(data.authorId, 1, 128) &&
+      isOptionalString(data, 'authorName', 80) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -162,7 +188,7 @@ service cloud.firestore {
         'description', 'published', 'authorId', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
         'youtubeId', 'title', 'category', 'duration', 'publishedAt',
-        'description', 'published', 'authorId', 'createdAt', 'updatedAt'
+        'description', 'published', 'authorId', 'authorName', 'createdAt', 'updatedAt'
       ]) &&
       isValidString(data.youtubeId, 11, 32) &&
       isValidString(data.title, 1, 200) &&
@@ -172,6 +198,25 @@ service cloud.firestore {
       isValidString(data.description, 0, 1000) &&
       data.published is bool &&
       isValidString(data.authorId, 1, 128) &&
+      isOptionalString(data, 'authorName', 80) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCollaborator(data) {
+      return data.keys().hasAll([
+        'email', 'displayName', 'role', 'status',
+        'invitedBy', 'invitedByEmail', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'email', 'displayName', 'role', 'status',
+        'invitedBy', 'invitedByEmail', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidCollaboratorEmailId(data.email) &&
+      isValidString(data.displayName, 0, 80) &&
+      data.role in ['editor', 'admin'] &&
+      data.status in ['active', 'revoked'] &&
+      isValidString(data.invitedBy, 1, 128) &&
+      isValidString(data.invitedByEmail, 3, 160) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -192,86 +237,112 @@ service cloud.firestore {
 
     // Products collection
     match /products/{productId} {
-      allow get: if isValidId(productId) && (existing().published == true || isAdmin());
-      allow list: if resource.data.published == true || isAdmin();
-      allow create: if isAdmin() && isValidId(productId) && isValidProduct(incoming()) &&
+      allow get: if isValidId(productId) && (existing().published == true || canManageContent());
+      allow list: if resource.data.published == true || canManageContent();
+      allow create: if canManageContent() && isValidId(productId) && isValidProduct(incoming()) &&
         incoming().authorId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isAdmin() && isValidId(productId) && isValidProduct(incoming()) &&
+      allow update: if canManageContent() && isValidId(productId) && isValidProduct(incoming()) &&
         incoming().authorId == existing().authorId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'tagline', 'description', 'category', 'categoryLabel',
           'year', 'stack', 'imageUrl', 'visualType', 'repoUrl', 'demoUrl',
-          'highlights', 'published', 'updatedAt'
+          'highlights', 'published', 'authorName', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidId(productId);
+      allow delete: if canManageContent() && isValidId(productId);
     }
 
     // Blog posts collection
     match /posts/{postId} {
-      allow get: if isValidId(postId) && (existing().published == true || isAdmin());
-      allow list: if resource.data.published == true || isAdmin();
-      allow create: if isAdmin() && isValidId(postId) && isValidPost(incoming()) &&
+      allow get: if isValidId(postId) && (existing().published == true || canManageContent());
+      allow list: if resource.data.published == true || canManageContent();
+      allow create: if canManageContent() && isValidId(postId) && isValidPost(incoming()) &&
         incoming().authorId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isAdmin() && isValidId(postId) && isValidPost(incoming()) &&
+      allow update: if canManageContent() && isValidId(postId) && isValidPost(incoming()) &&
         incoming().authorId == existing().authorId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'slug', 'title', 'excerpt', 'category', 'categoryLabel',
           'publishedAt', 'readingTime', 'coverImage', 'youtubeId',
-          'tags', 'content', 'published', 'updatedAt'
+          'tags', 'content', 'published', 'authorName', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidId(postId);
+      allow delete: if canManageContent() && isValidId(postId);
     }
 
     // Mobile photos collection
     match /photos/{photoId} {
-      allow get: if isValidId(photoId) && (existing().published == true || isAdmin());
-      allow list: if resource.data.published == true || isAdmin();
-      allow create: if isAdmin() && isValidId(photoId) && isValidPhoto(incoming()) &&
+      allow get: if isValidId(photoId) && (existing().published == true || canManageContent());
+      allow list: if resource.data.published == true || canManageContent();
+      allow create: if canManageContent() && isValidId(photoId) && isValidPhoto(incoming()) &&
         incoming().authorId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isAdmin() && isValidId(photoId) && isValidPhoto(incoming()) &&
+      allow update: if canManageContent() && isValidId(photoId) && isValidPhoto(incoming()) &&
         incoming().authorId == existing().authorId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'location', 'capturedAt', 'device', 'focalLength',
           'aperture', 'shutter', 'iso', 'imageUrl', 'aspect', 'story',
-          'published', 'updatedAt'
+          'published', 'authorName', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidId(photoId);
+      allow delete: if canManageContent() && isValidId(photoId);
     }
 
     // YouTube videos collection
     match /videos/{videoId} {
-      allow get: if isValidId(videoId) && (existing().published == true || isAdmin());
-      allow list: if resource.data.published == true || isAdmin();
-      allow create: if isAdmin() && isValidId(videoId) && isValidVideo(incoming()) &&
+      allow get: if isValidId(videoId) && (existing().published == true || canManageContent());
+      allow list: if resource.data.published == true || canManageContent();
+      allow create: if canManageContent() && isValidId(videoId) && isValidVideo(incoming()) &&
         incoming().authorId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isAdmin() && isValidId(videoId) && isValidVideo(incoming()) &&
+      allow update: if canManageContent() && isValidId(videoId) && isValidVideo(incoming()) &&
         incoming().authorId == existing().authorId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'youtubeId', 'title', 'category', 'duration', 'publishedAt',
-          'description', 'published', 'updatedAt'
+          'description', 'published', 'authorName', 'updatedAt'
         ]);
-      allow delete: if isAdmin() && isValidId(videoId);
+      allow delete: if canManageContent() && isValidId(videoId);
+    }
+
+    // Collaborator invites keyed by lowercase email
+    match /collaborators/{collaboratorId} {
+      allow get: if isValidCollaboratorEmailId(collaboratorId) && isVerifiedUser() && (
+        isOwner() ||
+        collaboratorId == request.auth.token.email.lower()
+      );
+      allow list: if isOwner();
+      allow create: if isOwner() && isValidCollaboratorEmailId(collaboratorId) &&
+        isValidCollaborator(incoming()) &&
+        incoming().email == collaboratorId &&
+        incoming().invitedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner() && isValidCollaboratorEmailId(collaboratorId) &&
+        isValidCollaborator(incoming()) &&
+        incoming().email == existing().email &&
+        incoming().invitedBy == existing().invitedBy &&
+        incoming().invitedByEmail == existing().invitedByEmail &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'role', 'status', 'updatedAt'
+        ]);
+      allow delete: if isOwner() && isValidCollaboratorEmailId(collaboratorId);
     }
 
     // Admin allowlist docs (read-only from client)
     match /admins/{uid} {
-      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isOwner());
       allow list, create, update, delete: if false;
     }
   }

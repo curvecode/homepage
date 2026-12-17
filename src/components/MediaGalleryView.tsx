@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Link2,
   MapPin,
+  User,
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -19,12 +20,14 @@ interface MediaGalleryViewProps {
   photos: PhotoItem[];
   videos: VideoItem[];
   isLoading?: boolean;
+  fallbackAuthorName?: string;
 }
 
 export function MediaGalleryView({
   photos,
   videos,
   isLoading = false,
+  fallbackAuthorName = 'CurveCode',
 }: MediaGalleryViewProps) {
   const [activePhotoIndex, setActivePhotoIndex] = useState<number | null>(null);
   const [failedPhotoIds, setFailedPhotoIds] = useState<Record<string, boolean>>({});
@@ -177,6 +180,10 @@ export function MediaGalleryView({
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-300">
                       <span>{photo.location}</span>
                       <span aria-hidden="true">·</span>
+                      <span>
+                        Author: {photo.authorName?.trim() || fallbackAuthorName}
+                      </span>
+                      <span aria-hidden="true">·</span>
                       <span className="font-mono tabular-nums">
                         {photo.focalLength} {photo.aperture} · {photo.iso}
                       </span>
@@ -271,9 +278,14 @@ export function MediaGalleryView({
 
               <div className="flex flex-col justify-between gap-4 rounded-2xl border border-zinc-200 bg-white p-6 sm:flex-row sm:items-start">
                 <div className="space-y-2">
-                  <div className="flex items-center gap-2 text-xs text-zinc-500">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
                     <span className="font-medium text-[#2563EB]">
                       {selectedVideo.category}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-medium text-zinc-700">
+                      Author:{' '}
+                      {selectedVideo.authorName?.trim() || fallbackAuthorName}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>{selectedVideo.publishedAt}</span>
@@ -451,12 +463,21 @@ export function MediaGalleryView({
                 <h3 className="font-display text-2xl font-bold text-white">
                   {activePhoto.title}
                 </h3>
-                <p className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
-                  <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>
-                    {activePhoto.location} · {activePhoto.capturedAt}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-zinc-200">
+                    <User className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      Author:{' '}
+                      {activePhoto.authorName?.trim() || fallbackAuthorName}
+                    </span>
                   </span>
-                </p>
+                  <span className="inline-flex items-center gap-1.5">
+                    <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {activePhoto.location} · {activePhoto.capturedAt}
+                    </span>
+                  </span>
+                </div>
                 <p className="text-sm leading-relaxed text-zinc-300">
                   {activePhoto.story}
                 </p>

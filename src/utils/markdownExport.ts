@@ -51,6 +51,7 @@ export function buildMarkdownDocument(post: {
   excerpt: string;
   category: string;
   tags: string[];
+  authorName?: string;
   youtubeId?: string;
   content: string;
 }): string {
@@ -59,6 +60,9 @@ export function buildMarkdownDocument(post: {
   const frontmatterLines = [
     '---',
     `title: "${post.title.replace(/"/g, '\\"')}"`,
+    ...(post.authorName?.trim()
+      ? [`author: "${post.authorName.trim().replace(/"/g, '\\"')}"`]
+      : []),
     `date: ${today}`,
     `category: "${post.category}"`,
     `description: "${post.excerpt.replace(/"/g, '\\"')}"`,
@@ -79,6 +83,7 @@ export function downloadPostAsMarkdown(post: BlogPost): void {
     excerpt: post.excerpt,
     category: post.category,
     tags: post.tags,
+    authorName: post.authorName,
     youtubeId: post.youtubeId,
     content: post.content,
   });

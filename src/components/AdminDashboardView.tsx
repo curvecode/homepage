@@ -1,17 +1,20 @@
 import { User, signInWithPopup, signOut } from 'firebase/auth';
 import {
   Check,
+  Copy,
   Database,
   Edit3,
   ExternalLink,
   LogIn,
   LogOut,
+  Mail,
   Plus,
   Save,
   ShieldAlert,
   Trash2,
+  UserPlus,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ADMIN_EMAIL, auth, googleProvider } from '../firebase';
 import {
   MERMAID_FLOWCHART_SNIPPET,
@@ -19,10 +22,14 @@ import {
 } from '../utils/mermaidSnippets';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import {
+  fetchCollaborators,
+  isValidCollaboratorEmail,
+  removeCollaboratorInvite,
   removePhoto,
   removePost,
   removeProduct,
   removeVideo,
+  saveCollaboratorInvite,
   savePhoto,
   savePost,
   saveProduct,
@@ -32,6 +39,9 @@ import {
 } from '../services/cmsService';
 import {
   BlogPost,
+  CmsRole,
+  CollaboratorInvite,
+  CollaboratorRole,
   PhotoItem,
   ProductItem,
   SiteProfileData,
@@ -47,11 +57,13 @@ import {
   isGooglePhotosShareUrl,
   resolveGooglePhotosImageUrl,
 } from '../utils/googlePhotosResolver';
+import { copyTextToClipboard } from '../utils/shareUrl';
 
 interface AdminDashboardViewProps {
   user: User | null;
   authReady: boolean;
-  isAdmin: boolean;
+  cmsRole: CmsRole | null;
+  defaultAuthorName: string;
   profile: SiteProfileData;
   products: ProductItem[];
   posts: BlogPost[];
@@ -61,12 +73,19 @@ interface AdminDashboardViewProps {
   onRefreshFromCloud: () => Promise<void>;
 }
 
-type AdminTab = 'profile' | 'posts' | 'products' | 'photos' | 'videos';
+type AdminTab =
+  | 'posts'
+  | 'products'
+  | 'photos'
+  | 'videos'
+  | 'profile'
+  | 'collaborators';
 
 export function AdminDashboardView({
   user,
   authReady,
-  isAdmin,
+  cmsRole,
+  defaultAuthorName,
   profile,
   products,
   posts,
@@ -75,10 +94,24 @@ export function AdminDashboardView({
   hasCloudData,
   onRefreshFromCloud,
 }: AdminDashboardViewProps) {
+  const isOwner = cmsRole === 'owner';
+  const canEditSiteProfile = cmsRole === 'owner' || cmsRole === 'admin';
+  const canManageContent = cmsRole !== null;
+
   const [activeTab, setActiveTab] = useState<AdminTab>('posts');
   const [statusMessage, setStatusMessage] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [busy, setBusy] = useState(false);
+
+  // Collaborators state (Owner only)
+  const [collaborators, setCollaborators] = useState<CollaboratorInvite[]>([]);
+  const [loadingCollaborators, setLoadingCollaborators] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteDisplayName, setInviteDisplayName] = useState('');
+  const [inviteRole, setInviteRole] = useState<CollaboratorRole>('editor');
+  const [copiedInviteEmail, setCopiedInviteEmail] = useState<string | null>(
+    null,
+  );
 
   // Profile form state
   const [profileForm, setProfileForm] = useState<SiteProfileData>(profile);
@@ -118,6 +151,42 @@ export function AdminDashboardView({
     setTimeout(() => setStatusMessage(''), 4000);
   };
 
+  const loadCollaborators = useCallback(async () => {
+    if (!isOwner) {
+      setCollaborators([]);
+      return;
+    }
+    setLoadingCollaborators(true);
+    try {
+      const list = await fetchCollaborators();
+      setCollaborators(list);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Không thể tải danh sách cộng tác viên.',
+      );
+    } finally {
+      setLoadingCollaborators(false);
+    }
+  }, [isOwner]);
+
+  useEffect(() => {
+    if (isOwner) {
+      loadCollaborators();
+    } else {
+      setCollaborators([]);
+    }
+  }, [isOwner, loadCollaborators]);
+
+  useEffect(() => {
+    if (activeTab === 'collaborators' && !isOwner) {
+      setActiveTab('posts');
+    } else if (activeTab === 'profile' && !canEditSiteProfile) {
+      setActiveTab('posts');
+    }
+  }, [activeTab, isOwner, canEditSiteProfile]);
+
   const handleSignIn = async () => {
     setErrorMessage('');
     try {
@@ -136,11 +205,11 @@ export function AdminDashboardView({
   };
 
   const handleSeedCloud = async () => {
-    if (!user) return;
+    if (!user || !canEditSiteProfile) return;
     setBusy(true);
     setErrorMessage('');
     try {
-      await seedStarterContentToFirestore(user.uid);
+      await seedStarterContentToFirestore(user.uid, profile.ownerName);
       await onRefreshFromCloud();
       notifySuccess(
         'Đã đồng bộ toàn bộ trang tổng quan, sản phẩm, bài viết, ảnh và video mẫu lên Firestore.',
@@ -196,6 +265,7 @@ export function AdminDashboardView({
       content:
         '## Nội dung chính\n\nViết bài chia sẻ của bạn tại đây bằng Markdown...\n',
       published: true,
+      authorName: defaultAuthorName,
     });
   };
 
@@ -203,7 +273,11 @@ export function AdminDashboardView({
     setIsNewPost(false);
     setEditingPostId(post.id);
     setPostTagsText(post.tags.join(', '));
-    setPostForm({ ...post, published: post.published !== false });
+    setPostForm({
+      ...post,
+      published: post.published !== false,
+      authorName: post.authorName || profile.ownerName,
+    });
   };
 
   const handleSavePost = async (e: React.FormEvent) => {
@@ -233,6 +307,7 @@ export function AdminDashboardView({
           slug: computedSlug,
           youtubeId: parsedYt || undefined,
           tags: tags.length > 0 ? tags : ['Markdown'],
+          authorName: postForm.authorName?.trim() || defaultAuthorName,
         },
         user.uid,
         isNewPost,
@@ -288,6 +363,7 @@ export function AdminDashboardView({
       demoUrl: '',
       highlights: [],
       published: true,
+      authorName: defaultAuthorName,
     });
   };
 
@@ -296,7 +372,11 @@ export function AdminDashboardView({
     setEditingProductId(product.id);
     setProductStackText(product.stack.join(', '));
     setProductHighlightsText(product.highlights.join('\n'));
-    setProductForm({ ...product, published: product.published !== false });
+    setProductForm({
+      ...product,
+      published: product.published !== false,
+      authorName: product.authorName || profile.ownerName,
+    });
   };
 
   const handleSaveProduct = async (e: React.FormEvent) => {
@@ -325,6 +405,7 @@ export function AdminDashboardView({
             : productForm.id,
           stack,
           highlights,
+          authorName: productForm.authorName?.trim() || defaultAuthorName,
         },
         user.uid,
         isNewProduct,
@@ -359,6 +440,7 @@ export function AdminDashboardView({
       aspect: 'landscape',
       story: '',
       published: true,
+      authorName: defaultAuthorName,
     });
   };
 
@@ -409,6 +491,7 @@ export function AdminDashboardView({
           ...photoForm,
           imageUrl: finalImageUrl,
           id: isNewPhoto ? slugifyVietnamese(photoForm.title) : photoForm.id,
+          authorName: photoForm.authorName?.trim() || defaultAuthorName,
         },
         user.uid,
         isNewPhoto,
@@ -440,6 +523,7 @@ export function AdminDashboardView({
       publishedAt: 'Hôm nay',
       description: '',
       published: true,
+      authorName: defaultAuthorName,
     });
   };
 
@@ -461,6 +545,7 @@ export function AdminDashboardView({
           ...videoForm,
           id: isNewVideo ? `yt-${ytId}` : videoForm.id,
           youtubeId: ytId,
+          authorName: videoForm.authorName?.trim() || defaultAuthorName,
         },
         user.uid,
         isNewVideo,
@@ -475,6 +560,107 @@ export function AdminDashboardView({
       );
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleInviteCollaborator = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !isOwner) return;
+    const normalized = inviteEmail.trim().toLowerCase();
+    if (!isValidCollaboratorEmail(normalized)) {
+      setErrorMessage('Vui lòng nhập địa chỉ email Google hợp lệ.');
+      return;
+    }
+    if (normalized === ADMIN_EMAIL.toLowerCase()) {
+      setErrorMessage(
+        `${ADMIN_EMAIL} là tài khoản chủ sở hữu mặc định và đã có toàn quyền.`,
+      );
+      return;
+    }
+    setBusy(true);
+    setErrorMessage('');
+    try {
+      await saveCollaboratorInvite(
+        {
+          email: normalized,
+          displayName: inviteDisplayName.trim(),
+          role: inviteRole,
+          status: 'active',
+        },
+        user.uid,
+        user.email || ADMIN_EMAIL,
+      );
+      await loadCollaborators();
+      setInviteEmail('');
+      setInviteDisplayName('');
+      setInviteRole('editor');
+      notifySuccess(
+        `Đã cấp quyền cộng tác cho ${normalized}. Người này có thể đăng nhập Google vào /admin ngay bây giờ.`,
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Lỗi khi mời cộng tác viên.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUpdateCollaborator = async (
+    collab: CollaboratorInvite,
+    updates: { role?: CollaboratorRole; status?: 'active' | 'revoked' },
+  ) => {
+    if (!user || !isOwner) return;
+    setBusy(true);
+    setErrorMessage('');
+    try {
+      await saveCollaboratorInvite(
+        {
+          email: collab.email,
+          displayName: collab.displayName,
+          role: updates.role ?? collab.role,
+          status: updates.status ?? collab.status,
+        },
+        user.uid,
+        user.email || ADMIN_EMAIL,
+      );
+      await loadCollaborators();
+      notifySuccess(`Đã cập nhật quyền cho ${collab.email}.`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Lỗi cập nhật cộng tác viên.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemoveCollaborator = async (email: string) => {
+    if (!isOwner) return;
+    setBusy(true);
+    setErrorMessage('');
+    try {
+      await removeCollaboratorInvite(email);
+      await loadCollaborators();
+      notifySuccess(`Đã xoá cộng tác viên ${email}.`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Lỗi xoá cộng tác viên.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopyInviteLink = async (email: string) => {
+    const adminUrl =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/admin`
+        : '/admin';
+    const copied = await copyTextToClipboard(adminUrl);
+    if (copied) {
+      setCopiedInviteEmail(email);
+      setTimeout(() => setCopiedInviteEmail(null), 2500);
     }
   };
 
@@ -497,7 +683,7 @@ export function AdminDashboardView({
           <code className="font-mono text-xs text-[#111315]">
             {ADMIN_EMAIL}
           </code>
-          ) để thêm, sửa hoặc xoá trực tiếp thông tin giới thiệu, sản phẩm, bài viết Markdown, ảnh điện thoại và video YouTube mà không cần sửa code.
+          ) hoặc email cộng tác viên đã được mời để thêm, sửa hoặc xoá trực tiếp sản phẩm, bài viết Markdown, ảnh điện thoại và video YouTube.
         </p>
 
         {errorMessage && (
@@ -518,7 +704,7 @@ export function AdminDashboardView({
     );
   }
 
-  if (!isAdmin) {
+  if (!canManageContent) {
     return (
       <div className="mx-auto my-12 max-w-xl rounded-2xl border border-red-200 bg-white p-8 text-center">
         <ShieldAlert
@@ -529,11 +715,11 @@ export function AdminDashboardView({
           Không có quyền quản trị
         </h1>
         <p className="mt-2 text-sm text-zinc-600">
-          Tài khoản <span className="font-medium">{user.email}</span> chỉ có quyền xem công khai. Chỉ email{' '}
+          Tài khoản <span className="font-medium">{user.email}</span> hiện chưa được cấp quyền cộng tác viên hoặc đang tạm khoá. Chỉ chủ sở hữu (
           <code className="font-mono text-xs text-[#111315]">
             {ADMIN_EMAIL}
-          </code>{' '}
-          mới được phép ghi vào Firestore.
+          </code>
+          ) hoặc email được mời mới được phép ghi vào Firestore.
         </p>
         <button
           type="button"
@@ -547,6 +733,31 @@ export function AdminDashboardView({
     );
   }
 
+  const roleDisplayLabel =
+    cmsRole === 'owner'
+      ? 'Chủ sở hữu'
+      : cmsRole === 'admin'
+        ? 'Đồng quản trị'
+        : 'Biên tập viên';
+
+  const visibleTabs: { id: AdminTab; label: string }[] = [
+    { id: 'posts', label: `Bài viết (${posts.length})` },
+    ...(canEditSiteProfile
+      ? [{ id: 'profile' as AdminTab, label: 'Trang chủ & MXH' }]
+      : []),
+    { id: 'products', label: `Sản phẩm (${products.length})` },
+    { id: 'photos', label: `Ảnh (${photos.length})` },
+    { id: 'videos', label: `Video (${videos.length})` },
+    ...(isOwner
+      ? [
+          {
+            id: 'collaborators' as AdminTab,
+            label: `Cộng tác viên (${collaborators.length})`,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div className="space-y-8 py-10">
       {/* Top Admin Header */}
@@ -556,24 +767,33 @@ export function AdminDashboardView({
             Quản trị nội dung CurveCode
           </h1>
           <p className="mt-1 text-sm text-zinc-600">
-            Đang đăng nhập: <span className="font-medium">{user.email}</span> · Mọi thay đổi được lưu trực tiếp trên Firebase Firestore.
+            Đang đăng nhập: <span className="font-medium">{user.email}</span> (
+            <span className="font-medium text-[#2563EB]">
+              {roleDisplayLabel}
+            </span>
+            ) · Tác giả mặc định:{' '}
+            <span className="font-medium text-[#111315]">
+              {defaultAuthorName}
+            </span>
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleSeedCloud}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-2 text-xs sm:text-sm font-medium text-[#111315] cursor-pointer hover:bg-zinc-50 disabled:opacity-50"
-          >
-            <Database className="h-4 w-4 text-[#2563EB]" aria-hidden="true" />
-            <span>
-              {hasCloudData
-                ? 'Khôi phục dữ liệu mẫu lên Cloud'
-                : 'Đồng bộ dữ liệu mẫu lên Firestore'}
-            </span>
-          </button>
+          {canEditSiteProfile && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleSeedCloud}
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-2 text-xs sm:text-sm font-medium text-[#111315] cursor-pointer hover:bg-zinc-50 disabled:opacity-50"
+            >
+              <Database className="h-4 w-4 text-[#2563EB]" aria-hidden="true" />
+              <span>
+                {hasCloudData
+                  ? 'Khôi phục dữ liệu mẫu lên Cloud'
+                  : 'Đồng bộ dữ liệu mẫu lên Firestore'}
+              </span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -605,15 +825,7 @@ export function AdminDashboardView({
         aria-label="Mục quản trị"
         className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-zinc-200/70 p-1"
       >
-        {(
-          [
-            { id: 'posts', label: `Bài viết (${posts.length})` },
-            { id: 'profile', label: 'Trang chủ & MXH' },
-            { id: 'products', label: `Sản phẩm (${products.length})` },
-            { id: 'photos', label: `Ảnh (${photos.length})` },
-            { id: 'videos', label: `Video (${videos.length})` },
-          ] as { id: AdminTab; label: string }[]
-        ).map((tab) => {
+        {visibleTabs.map((tab) => {
           const active = activeTab === tab.id;
           return (
             <button
@@ -810,6 +1022,10 @@ export function AdminDashboardView({
                           {post.categoryLabel}
                         </span>
                         <span aria-hidden="true">·</span>
+                        <span className="font-medium text-zinc-700">
+                          Author: {post.authorName?.trim() || profile.ownerName}
+                        </span>
+                        <span aria-hidden="true">·</span>
                         <span>{post.publishedAt}</span>
                         <span aria-hidden="true">·</span>
                         <span>
@@ -952,7 +1168,7 @@ export function AdminDashboardView({
                     className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
                   />
                 </div>
-                <div className="md:col-span-6">
+                <div className="md:col-span-4">
                   <label className="mb-1 block text-xs font-medium text-zinc-600">
                     Ảnh bìa (URL tuỳ chọn)
                   </label>
@@ -965,7 +1181,21 @@ export function AdminDashboardView({
                     className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm font-mono focus:border-[#2563EB] focus:outline-none"
                   />
                 </div>
-                <div className="md:col-span-6">
+                <div className="md:col-span-4">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                    Tác giả (Author)
+                  </label>
+                  <input
+                    type="text"
+                    value={postForm.authorName || ''}
+                    onChange={(e) =>
+                      setPostForm({ ...postForm, authorName: e.target.value })
+                    }
+                    placeholder={defaultAuthorName}
+                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
+                <div className="md:col-span-4">
                   <label className="mb-1 block text-xs font-medium text-zinc-600">
                     Thẻ (ngăn cách bằng dấu phẩy)
                   </label>
@@ -1092,7 +1322,8 @@ export function AdminDashboardView({
                   >
                     <div>
                       <div className="text-xs text-zinc-500">
-                        {prod.categoryLabel} · {prod.year} ·{' '}
+                        {prod.categoryLabel} · {prod.year} · Author:{' '}
+                        {prod.authorName?.trim() || profile.ownerName} ·{' '}
                         {prod.stack.join(' / ')}
                       </div>
                       <h3 className="mt-1 font-display text-lg font-semibold text-[#111315]">
@@ -1283,6 +1514,23 @@ export function AdminDashboardView({
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-zinc-600">
+                    Tác giả (Author)
+                  </label>
+                  <input
+                    type="text"
+                    value={productForm.authorName || ''}
+                    onChange={(e) =>
+                      setProductForm({
+                        ...productForm,
+                        authorName: e.target.value,
+                      })
+                    }
+                    placeholder={defaultAuthorName}
+                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-600">
                     Link GitHub Repo
                   </label>
                   <input
@@ -1293,6 +1541,19 @@ export function AdminDashboardView({
                         ...productForm,
                         repoUrl: e.target.value,
                       })
+                    }
+                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                    Năm phát hành
+                  </label>
+                  <input
+                    type="text"
+                    value={productForm.year}
+                    onChange={(e) =>
+                      setProductForm({ ...productForm, year: e.target.value })
                     }
                     className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
                   />
@@ -1359,6 +1620,9 @@ export function AdminDashboardView({
                         <h3 className="font-display text-base font-semibold text-[#111315] truncate">
                           {ph.title}
                         </h3>
+                        <p className="text-xs text-zinc-500">
+                          Author: {ph.authorName?.trim() || profile.ownerName}
+                        </p>
                         <p className="text-xs text-zinc-500 font-mono">
                           {ph.focalLength} · {ph.aperture} · {ph.iso}
                         </p>
@@ -1370,7 +1634,10 @@ export function AdminDashboardView({
                         onClick={() => {
                           setIsNewPhoto(false);
                           setEditingPhotoId(ph.id);
-                          setPhotoForm({ ...ph });
+                          setPhotoForm({
+                            ...ph,
+                            authorName: ph.authorName || profile.ownerName,
+                          });
                         }}
                         className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium cursor-pointer hover:bg-zinc-50"
                       >
@@ -1413,7 +1680,7 @@ export function AdminDashboardView({
                 </button>
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <div className="md:col-span-2">
+                <div>
                   <label className="mb-1 block text-xs font-medium text-zinc-600">
                     Tiêu đề ảnh
                   </label>
@@ -1423,6 +1690,20 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setPhotoForm({ ...photoForm, title: e.target.value })
                     }
+                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                    Tác giả / Người chụp (Author)
+                  </label>
+                  <input
+                    type="text"
+                    value={photoForm.authorName || ''}
+                    onChange={(e) =>
+                      setPhotoForm({ ...photoForm, authorName: e.target.value })
+                    }
+                    placeholder={defaultAuthorName}
                     className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
                   />
                 </div>
@@ -1593,7 +1874,9 @@ export function AdminDashboardView({
                   >
                     <div>
                       <div className="text-xs text-zinc-500">
-                        {vid.category} · {vid.duration} · ID: {vid.youtubeId}
+                        {vid.category} · {vid.duration} · Author:{' '}
+                        {vid.authorName?.trim() || profile.ownerName} · ID:{' '}
+                        {vid.youtubeId}
                       </div>
                       <h3 className="mt-1 font-display text-base font-semibold text-[#111315]">
                         {vid.title}
@@ -1606,7 +1889,10 @@ export function AdminDashboardView({
                           setIsNewVideo(false);
                           setEditingVideoId(vid.id);
                           setVideoUrlInput(vid.youtubeId);
-                          setVideoForm({ ...vid });
+                          setVideoForm({
+                            ...vid,
+                            authorName: vid.authorName || profile.ownerName,
+                          });
                         }}
                         className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium cursor-pointer hover:bg-zinc-50"
                       >
@@ -1674,7 +1960,7 @@ export function AdminDashboardView({
                     className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
                   />
                 </div>
-                <div className="md:col-span-2">
+                <div>
                   <label className="mb-1 block text-xs font-medium text-zinc-600">
                     Tiêu đề video
                   </label>
@@ -1684,6 +1970,20 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setVideoForm({ ...videoForm, title: e.target.value })
                     }
+                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                    Tác giả / Người đăng (Author)
+                  </label>
+                  <input
+                    type="text"
+                    value={videoForm.authorName || ''}
+                    onChange={(e) =>
+                      setVideoForm({ ...videoForm, authorName: e.target.value })
+                    }
+                    placeholder={defaultAuthorName}
                     className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
                   />
                 </div>
@@ -1716,6 +2016,245 @@ export function AdminDashboardView({
               </div>
             </form>
           )}
+        </div>
+      )}
+
+      {/* TAB 6: COLLABORATORS (OWNER ONLY) */}
+      {activeTab === 'collaborators' && isOwner && (
+        <div className="space-y-6">
+          <form
+            onSubmit={handleInviteCollaborator}
+            className="space-y-5 rounded-2xl border border-zinc-200 bg-white p-6"
+          >
+            <div className="space-y-1 border-b border-zinc-100 pb-4">
+              <h2 className="font-display text-xl font-bold text-[#111315]">
+                Mời cộng tác viên qua Email Google
+              </h2>
+              <p className="text-sm text-zinc-600">
+                Khi bạn thêm email vào danh sách, người được mời chỉ cần truy cập trang Quản trị CMS và đăng nhập bằng đúng tài khoản Google đó để viết bài Markdown, thêm sản phẩm, ảnh hoặc video dưới tên Author của riêng họ.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
+              <div className="md:col-span-5">
+                <label
+                  htmlFor="collab-email"
+                  className="mb-1 block text-xs font-medium text-zinc-600"
+                >
+                  Email Google của cộng tác viên
+                </label>
+                <input
+                  id="collab-email"
+                  type="email"
+                  required
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="cong-tac-vien@gmail.com"
+                  className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                />
+              </div>
+
+              <div className="md:col-span-4">
+                <label
+                  htmlFor="collab-name"
+                  className="mb-1 block text-xs font-medium text-zinc-600"
+                >
+                  Tên hiển thị (Author mặc định)
+                </label>
+                <input
+                  id="collab-name"
+                  type="text"
+                  value={inviteDisplayName}
+                  onChange={(e) => setInviteDisplayName(e.target.value)}
+                  placeholder="Ví dụ: Minh Nguyễn"
+                  className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                />
+              </div>
+
+              <div className="md:col-span-3">
+                <label
+                  htmlFor="collab-role"
+                  className="mb-1 block text-xs font-medium text-zinc-600"
+                >
+                  Vai trò phân quyền
+                </label>
+                <select
+                  id="collab-role"
+                  value={inviteRole}
+                  onChange={(e) =>
+                    setInviteRole(e.target.value as CollaboratorRole)
+                  }
+                  className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                >
+                  <option value="editor">Biên tập viên (Nội dung)</option>
+                  <option value="admin">Đồng quản trị (Cả Trang chủ)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-4">
+              <span className="text-xs text-zinc-500">
+                Biên tập viên chỉ chỉnh sửa Bài viết, Sản phẩm, Ảnh & Video; không thể thay đổi thông tin chủ sở hữu hoặc mời thêm người khác.
+              </span>
+              <button
+                type="submit"
+                disabled={busy}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#2563EB] px-5 py-2 text-sm font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer hover:bg-[#1D4ED8] disabled:opacity-50"
+              >
+                <UserPlus className="h-4 w-4" aria-hidden="true" />
+                <span>Lưu & cấp quyền cộng tác</span>
+              </button>
+            </div>
+          </form>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-semibold text-[#111315]">
+                Danh sách cộng tác viên ({collaborators.length})
+              </h3>
+              {loadingCollaborators && (
+                <span className="text-xs text-zinc-500">Đang tải...</span>
+              )}
+            </div>
+
+            {collaborators.length === 0 ? (
+              <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-sm text-zinc-500">
+                Chưa có cộng tác viên nào được mời. Nhập email Google phía trên để bắt đầu cộng tác.
+              </div>
+            ) : (
+              <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white">
+                {collaborators.map((collab) => {
+                  const adminUrl =
+                    typeof window !== 'undefined'
+                      ? `${window.location.origin}/admin`
+                      : '/admin';
+                  const mailSubject = encodeURIComponent(
+                    `Mời cộng tác quản trị nội dung trên ${profile.brand}`,
+                  );
+                  const mailBody = encodeURIComponent(
+                    `Xin chào ${collab.displayName || collab.email},\n\nBạn vừa được mời làm ${
+                      collab.role === 'admin'
+                        ? 'Đồng quản trị'
+                        : 'Biên tập viên nội dung'
+                    } trên ${profile.brand}.\n\nHãy mở đường dẫn sau và nhấn "Đăng nhập bằng Google" với tài khoản ${
+                      collab.email
+                    } để bắt đầu viết bài, đăng sản phẩm hoặc ảnh:\n${adminUrl}\n\nTrân trọng,\n${
+                      profile.ownerName
+                    }`,
+                  );
+                  const isActive = collab.status === 'active';
+
+                  return (
+                    <div
+                      key={collab.email}
+                      className="flex flex-col justify-between gap-4 p-5 lg:flex-row lg:items-center"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span
+                            className={`font-semibold ${
+                              isActive ? 'text-emerald-700' : 'text-amber-700'
+                            }`}
+                          >
+                            {isActive ? 'Đang hoạt động' : 'Đã tạm khoá'}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-zinc-500">
+                            {collab.role === 'admin'
+                              ? 'Đồng quản trị'
+                              : 'Biên tập viên'}
+                          </span>
+                          {collab.createdAt && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-zinc-500">
+                                Mời ngày {collab.createdAt}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <div className="font-display text-base font-semibold text-[#111315] truncate">
+                          {collab.displayName || collab.email.split('@')[0]}
+                        </div>
+                        <div className="font-mono text-xs text-zinc-600 truncate">
+                          {collab.email}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <select
+                          aria-label={`Vai trò của ${collab.email}`}
+                          disabled={busy}
+                          value={collab.role}
+                          onChange={(e) =>
+                            handleUpdateCollaborator(collab, {
+                              role: e.target.value as CollaboratorRole,
+                            })
+                          }
+                          className="h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-[#111315] focus:border-[#2563EB] focus:outline-none"
+                        >
+                          <option value="editor">Biên tập viên</option>
+                          <option value="admin">Đồng quản trị</option>
+                        </select>
+
+                        <button
+                          type="button"
+                          onClick={() => handleCopyInviteLink(collab.email)}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap cursor-pointer hover:bg-zinc-50"
+                        >
+                          {copiedInviteEmail === collab.email ? (
+                            <>
+                              <Check
+                                className="h-3.5 w-3.5 text-[#2563EB]"
+                                aria-hidden="true"
+                              />
+                              <span>Đã chép link</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Chép link mời</span>
+                            </>
+                          )}
+                        </button>
+
+                        <a
+                          href={`mailto:${collab.email}?subject=${mailSubject}&body=${mailBody}`}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-[#2563EB] whitespace-nowrap hover:bg-blue-50"
+                        >
+                          <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Gửi email mời</span>
+                        </a>
+
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            handleUpdateCollaborator(collab, {
+                              status: isActive ? 'revoked' : 'active',
+                            })
+                          }
+                          className="inline-flex min-h-[36px] items-center rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap cursor-pointer hover:bg-zinc-50 disabled:opacity-50"
+                        >
+                          {isActive ? 'Tạm khoá' : 'Kích hoạt lại'}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleRemoveCollaborator(collab.email)}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 whitespace-nowrap cursor-pointer hover:bg-red-50 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Xoá</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
