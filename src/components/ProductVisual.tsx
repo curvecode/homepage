@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ProductItem } from '../types';
-import { resolveAssetUrl } from '../utils/assetUrl';
+import { ResolvedImage } from './ResolvedImage';
 
 interface ProductVisualProps {
   product: ProductItem;
@@ -15,12 +15,12 @@ export function ProductVisual({ product, className = '' }: ProductVisualProps) {
       <div
         className={`relative overflow-hidden bg-zinc-100 dark:bg-[#1B1F24] ${className}`}
       >
-        <img
-          src={resolveAssetUrl(product.imageUrl)}
+        <ResolvedImage
+          src={product.imageUrl}
           alt={product.name}
-          referrerPolicy="no-referrer"
           onError={() => setImageError(true)}
           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+          fallbackClassName="h-full rounded-none border-0"
         />
       </div>
     );

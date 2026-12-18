@@ -9,9 +9,8 @@ import {
   VideoItem,
 } from '../types';
 import { ProductVisual } from './ProductVisual';
+import { ResolvedImage } from './ResolvedImage';
 import { SocialBar } from './SocialBar';
-import { resolveAssetUrl } from '../utils/assetUrl';
-import { isGooglePhotosShareUrl } from '../utils/googlePhotosResolver';
 import { pickOverviewItems } from '../utils/overviewSelection';
 
 interface OverviewSectionProps {
@@ -38,7 +37,6 @@ export function OverviewSection({
   onSelectProduct,
 }: OverviewSectionProps) {
   const [heroError, setHeroError] = useState(false);
-  const [failedPhotoIds, setFailedPhotoIds] = useState<Record<string, boolean>>({});
   const publishedProducts = products.filter((p) => p.published !== false);
   const publishedPosts = posts.filter((p) => p.published !== false);
   const publishedPhotos = photos.filter((p) => p.published !== false);
@@ -133,12 +131,13 @@ export function OverviewSection({
             ) : (
               <div className="relative h-full min-h-[300px] overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-[#14171B]">
                 {!heroError ? (
-                  <img
-                    src={resolveAssetUrl(profile.heroImage)}
+                  <ResolvedImage
+                    src={profile.heroImage}
                     alt={`Góc làm việc của ${profile.brand}`}
-                    referrerPolicy="no-referrer"
+                    loading="eager"
                     onError={() => setHeroError(true)}
                     className="h-full w-full object-cover"
+                    fallbackClassName="h-full min-h-[300px] rounded-none border-0"
                   />
                 ) : (
                   <div className="flex h-full min-h-[300px] items-center justify-center bg-zinc-900 p-8 text-center text-white">
@@ -404,47 +403,33 @@ export function OverviewSection({
             </div>
           ) : (
             <div className="grid grid-cols-3 gap-3">
-              {previewPhotos.map((photo) => {
-                const showFallback =
-                  failedPhotoIds[photo.id] || isGooglePhotosShareUrl(photo.imageUrl);
-                return (
-                  <button
-                    key={photo.id}
-                    type="button"
-                    onClick={() => onNavigate('media')}
-                    className="group relative aspect-[3/4] overflow-hidden rounded-xl border border-zinc-200 bg-zinc-900 text-left cursor-pointer dark:border-zinc-800"
-                  >
-                    {!showFallback ? (
-                      <img
-                        src={resolveAssetUrl(photo.imageUrl)}
-                        alt={photo.title}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setFailedPhotoIds((prev) => ({
-                            ...prev,
-                            [photo.id]: true,
-                          }))
-                        }
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center bg-zinc-900 text-zinc-400">
-                        <Camera className="h-6 w-6" aria-hidden="true" />
-                      </div>
-                    )}
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-3 text-white">
-                      <p className="text-xs font-medium line-clamp-1">
-                        {photo.title}
-                      </p>
-                      <p className="text-[11px] text-zinc-300 font-mono tabular-nums line-clamp-1">
-                        {photo.authorName?.trim() || profile.ownerName} ·{' '}
-                        {photo.focalLength} · {photo.aperture}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
+              {previewPhotos.map((photo) => (
+                <button
+                  key={photo.id}
+                  type="button"
+                  onClick={() => onNavigate('media')}
+                  className="group relative aspect-[3/4] overflow-hidden rounded-xl border border-zinc-200 bg-zinc-900 text-left cursor-pointer dark:border-zinc-800"
+                >
+                  <ResolvedImage
+                    src={photo.imageUrl}
+                    alt={photo.title}
+                    loading="lazy"
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    fallbackClassName="h-full w-full rounded-none border-0"
+                    fallbackLabel="Ảnh Google Photos"
+                    showExternalLinkOnError={false}
+                  />
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-3 text-white">
+                    <p className="text-xs font-medium line-clamp-1">
+                      {photo.title}
+                    </p>
+                    <p className="text-[11px] text-zinc-300 font-mono tabular-nums line-clamp-1">
+                      {photo.authorName?.trim() || profile.ownerName} ·{' '}
+                      {photo.focalLength} · {photo.aperture}
+                    </p>
+                  </div>
+                </button>
+              ))}
             </div>
           )}
         </div>

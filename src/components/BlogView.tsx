@@ -14,9 +14,9 @@ import {
   buildMarkdownDocument,
   downloadPostAsMarkdown,
 } from '../utils/markdownExport';
-import { resolveAssetUrl } from '../utils/assetUrl';
 import { buildShareUrl } from '../utils/shareUrl';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { ResolvedImage } from './ResolvedImage';
 import { CopyLinkButton, ShareBar } from './ShareBar';
 
 interface BlogViewProps {
@@ -207,11 +207,13 @@ export function BlogView({
 
         {selectedPost.coverImage && (
           <div className="my-8 overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-[#14171B]">
-            <img
-              src={resolveAssetUrl(selectedPost.coverImage)}
+            <ResolvedImage
+              src={selectedPost.coverImage}
               alt={selectedPost.title}
-              referrerPolicy="no-referrer"
+              loading="eager"
               className="max-h-[440px] w-full object-cover"
+              fallbackClassName="h-[260px] rounded-none border-0"
+              fallbackLabel="Không thể hiển thị ảnh bìa bài viết"
             />
           </div>
         )}
@@ -360,12 +362,13 @@ export function BlogView({
             >
               {post.coverImage && (
                 <div className="h-48 w-full overflow-hidden border-b border-zinc-100 bg-zinc-100 dark:border-zinc-800 dark:bg-[#1B1F24]">
-                  <img
-                    src={resolveAssetUrl(post.coverImage)}
+                  <ResolvedImage
+                    src={post.coverImage}
                     alt={post.title}
                     loading="lazy"
-                    referrerPolicy="no-referrer"
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    fallbackClassName="h-full rounded-none border-0"
+                    fallbackLabel="Không thể hiển thị ảnh bìa"
                   />
                 </div>
               )}

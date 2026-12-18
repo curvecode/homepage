@@ -1,7 +1,9 @@
 import { isValidElement, ReactNode, useEffect, useId, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { isGooglePhotosShareUrl } from '../utils/googlePhotosResolver';
 import { useTheme } from '../utils/theme';
+import { ResolvedImage } from './ResolvedImage';
 
 let lastMermaidTheme: 'neutral' | 'dark' | null = null;
 let mermaidRenderSeq = 0;
@@ -119,6 +121,35 @@ function extractMermaidCodeFromPre(children: ReactNode): string | null {
   return String(onlyChild.props.children ?? '').replace(/\n$/, '');
 }
 
+function extractStandaloneGooglePhotoUrl(children: ReactNode): string | null {
+  const childArray = Array.isArray(children) ? children : [children];
+  const meaningful = childArray.filter(
+    (node) => !(typeof node === 'string' && node.trim() === ''),
+  );
+  if (meaningful.length !== 1) return null;
+  const only = meaningful[0];
+  if (typeof only === 'string' && isGooglePhotosShareUrl(only)) {
+    return only.trim();
+  }
+  if (isValidElement<{ href?: string; children?: ReactNode }>(only)) {
+    const href = typeof only.props.href === 'string' ? only.props.href.trim() : '';
+    const linkText =
+      typeof only.props.children === 'string'
+        ? only.props.children.trim()
+        : Array.isArray(only.props.children) && only.props.children.length === 1 && typeof only.props.children[0] === 'string'
+          ? only.props.children[0].trim()
+          : '';
+    if (
+      href &&
+      isGooglePhotosShareUrl(href) &&
+      (linkText === href || isGooglePhotosShareUrl(linkText))
+    ) {
+      return href;
+    }
+  }
+  return null;
+}
+
 export function MarkdownRenderer({
   content,
   className = '',
@@ -134,6 +165,51 @@ export function MarkdownRenderer({
               return <MermaidDiagram code={mermaidCode} />;
             }
             return <pre {...props}>{children}</pre>;
+          },
+          img({ src, alt }) {
+            const srcStr = typeof src === 'string' ? src : '';
+            if (!srcStr) return null;
+            return (
+              <ResolvedImage
+                src={srcStr}
+                alt={alt || 'Hình ảnh minh hoạ'}
+                className="my-5 max-h-[560px] w-full rounded-xl border border-zinc-200 bg-zinc-100 object-contain dark:border-zinc-800 dark:bg-[#14171B]"
+                fallbackClassName="my-5 min-h-[180px]"
+                fallbackLabel="Không thể hiển thị hình ảnh trong bài viết"
+              />
+            );
+          },
+          p({ children, ...props }) {
+            const standalonePhoto = extractStandaloneGooglePhotoUrl(children);
+            if (standalonePhoto) {
+              return (
+                <figure className="my-5">
+                  <ResolvedImage
+                    src={standalonePhoto}
+                    alt="Ảnh từ Google Photos"
+                    className="max-h-[560px] w-full rounded-xl border border-zinc-200 bg-zinc-100 object-contain dark:border-zinc-800 dark:bg-[#14171B]"
+                    fallbackClassName="min-h-[180px]"
+                    fallbackLabel="Không thể hiển thị ảnh từ Google Photos"
+                  />
+                </figure>
+              );
+            }
+            return <p {...props}>{children}</p>;
+          },
+          a({ href, children, ...props }) {
+            const isExternal =
+              typeof href === 'string' && /^https?:\/\//i.test(href);
+            return (
+              <a
+                href={href}
+                {...(isExternal
+                  ? { target: '_blank', rel: 'noopener noreferrer' }
+                  : {})}
+                {...props}
+              >
+                {children}
+              </a>
+            );
           },
         }}
       >

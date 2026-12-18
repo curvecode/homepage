@@ -1,6 +1,11 @@
-import { Download, Save, X } from 'lucide-react';
+import { Download, Image as ImageIcon, Save, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { BlogPost } from '../types';
+import {
+  isGooglePhotosShareUrl,
+  resolveGooglePhotosImageUrl,
+  resolveGooglePhotosLinksInMarkdown,
+} from '../utils/googlePhotosResolver';
 import {
   downloadPostAsMarkdown,
   extractYoutubeId,
@@ -11,12 +16,13 @@ import {
   MERMAID_SEQUENCE_SNIPPET,
 } from '../utils/mermaidSnippets';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { ResolvedImage } from './ResolvedImage';
 
 interface MarkdownComposerModalProps {
   isOpen: boolean;
   defaultAuthorName?: string;
   onClose: () => void;
-  onPublishDraft: (post: BlogPost) => void;
+  onPublishDraft: (post: BlogPost) => void | Promise<void>;
 }
 
 const DEFAULT_TEMPLATE = `## Giới thiệu nhanh
@@ -48,11 +54,19 @@ export function MarkdownComposerModal({
     'computer-science',
   );
   const [excerpt, setExcerpt] = useState('');
+  const [coverImage, setCoverImage] = useState('');
   const [tagsInput, setTagsInput] = useState('Markdown, Ghi chú');
   const [youtubeInput, setYoutubeInput] = useState('');
   const [content, setContent] = useState(DEFAULT_TEMPLATE);
   const [showOnOverview, setShowOnOverview] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
+  const [publishing, setPublishing] = useState(false);
+
+  // Quick image insert popover state
+  const [showImageBar, setShowImageBar] = useState(false);
+  const [insertImgUrl, setInsertImgUrl] = useState('');
+  const [insertImgAlt, setInsertImgAlt] = useState('Ảnh minh hoạ');
+  const [resolvingInsertImg, setResolvingInsertImg] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -74,7 +88,28 @@ export function MarkdownComposerModal({
     setContent((prev) => `${prev}\n\n${snippet}`);
   };
 
-  const buildPostObject = (): BlogPost | null => {
+  const handleInsertImage = async () => {
+    const raw = insertImgUrl.trim();
+    if (!raw) return;
+    let finalUrl = raw;
+    if (isGooglePhotosShareUrl(raw)) {
+      setResolvingInsertImg(true);
+      const res = await resolveGooglePhotosImageUrl(raw);
+      setResolvingInsertImg(false);
+      if (res.resolved && res.imageUrl) {
+        finalUrl = res.imageUrl;
+      }
+    }
+    const alt = insertImgAlt.trim() || 'Ảnh minh hoạ';
+    insertSnippet(`![${alt}](${finalUrl})`);
+    setInsertImgUrl('');
+    setShowImageBar(false);
+  };
+
+  const buildPostObject = (
+    overrideCoverImage?: string,
+    overrideContent?: string,
+  ): BlogPost | null => {
     if (!title.trim()) {
       setErrorMessage('Vui lòng nhập tiêu đề bài viết trước khi lưu hoặc tải.');
       return null;
@@ -87,8 +122,10 @@ export function MarkdownComposerModal({
       .filter(Boolean);
 
     const parsedYt = extractYoutubeId(youtubeInput);
-    const wordCount = content.trim().split(/\s+/).length;
+    const body = overrideContent ?? content;
+    const wordCount = body.trim().split(/\s+/).length;
     const minutes = Math.max(1, Math.round(wordCount / 180));
+    const finalCover = (overrideCoverImage ?? coverImage).trim();
 
     return {
       id: `draft-${Date.now()}`,
@@ -108,9 +145,10 @@ export function MarkdownComposerModal({
         year: 'numeric',
       }),
       readingTime: `${minutes} phút đọc`,
+      coverImage: finalCover || undefined,
       youtubeId: parsedYt ?? undefined,
       tags: tags.length > 0 ? tags : ['Markdown'],
-      content,
+      content: body,
       showOnOverview,
       authorName: authorName.trim() || defaultAuthorName,
       isUserCreated: true,
@@ -123,11 +161,33 @@ export function MarkdownComposerModal({
     downloadPostAsMarkdown(post);
   };
 
-  const handlePublish = () => {
-    const post = buildPostObject();
-    if (!post) return;
-    onPublishDraft(post);
-    onClose();
+  const handlePublish = async () => {
+    if (!title.trim()) {
+      setErrorMessage('Vui lòng nhập tiêu đề bài viết trước khi lưu hoặc tải.');
+      return;
+    }
+    setPublishing(true);
+    setErrorMessage('');
+    try {
+      let nextCover = coverImage.trim();
+      if (isGooglePhotosShareUrl(nextCover)) {
+        const res = await resolveGooglePhotosImageUrl(nextCover);
+        if (res.resolved && res.imageUrl) {
+          nextCover = res.imageUrl;
+        }
+      }
+      const mdResolved = await resolveGooglePhotosLinksInMarkdown(content);
+      const post = buildPostObject(nextCover, mdResolved.content);
+      if (!post) return;
+      await onPublishDraft(post);
+      onClose();
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Không thể lưu bài viết.',
+      );
+    } finally {
+      setPublishing(false);
+    }
   };
 
   return (
@@ -152,7 +212,7 @@ export function MarkdownComposerModal({
               Trình soạn thảo bài viết Markdown (.md)
             </h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Xem trước trực tiếp, lưu thử nghiệm vào blog hoặc tải tệp .md chuẩn YAML Frontmatter cho GitHub Pages.
+              Xem trước trực tiếp, hỗ trợ nhúng link chia sẻ Google Photos, sơ đồ Mermaid và tải tệp .md chuẩn YAML Frontmatter.
             </p>
           </div>
           <button
@@ -206,22 +266,22 @@ export function MarkdownComposerModal({
 
           <div className="md:col-span-4">
             <label
-              htmlFor="md-youtube"
+              htmlFor="md-cover"
               className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
             >
-              Link hoặc ID YouTube nhúng (tuỳ chọn)
+              Ảnh bìa (URL hoặc link Google Photos)
             </label>
             <input
-              id="md-youtube"
+              id="md-cover"
               type="text"
-              value={youtubeInput}
-              onChange={(e) => setYoutubeInput(e.target.value)}
-              placeholder="https://youtube.com/watch?v=..."
-              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] placeholder:text-zinc-400 focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
+              value={coverImage}
+              onChange={(e) => setCoverImage(e.target.value)}
+              placeholder="https://photos.app.goo.gl/... hoặc URL ảnh"
+              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm font-mono text-[#111315] placeholder:text-zinc-400 focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
             />
           </div>
 
-          <div className="md:col-span-5">
+          <div className="md:col-span-4">
             <label
               htmlFor="md-excerpt"
               className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
@@ -255,7 +315,24 @@ export function MarkdownComposerModal({
             />
           </div>
 
-          <div className="md:col-span-4">
+          <div className="md:col-span-2">
+            <label
+              htmlFor="md-youtube"
+              className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
+            >
+              YouTube (tuỳ chọn)
+            </label>
+            <input
+              id="md-youtube"
+              type="text"
+              value={youtubeInput}
+              onChange={(e) => setYoutubeInput(e.target.value)}
+              placeholder="https://youtu.be/..."
+              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] placeholder:text-zinc-400 focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
+            />
+          </div>
+
+          <div className="md:col-span-3">
             <label
               htmlFor="md-tags"
               className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
@@ -284,6 +361,14 @@ export function MarkdownComposerModal({
                 className="rounded border border-zinc-200 px-2 py-1 text-zinc-700 cursor-pointer hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-[#1B1F24]"
               >
                 Tiêu đề H2
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowImageBar((prev) => !prev)}
+                className="inline-flex items-center gap-1 rounded border border-zinc-200 px-2 py-1 font-medium text-[#2563EB] cursor-pointer hover:bg-blue-50 dark:border-zinc-700 dark:text-[#60A5FA] dark:hover:bg-blue-950/40"
+              >
+                <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>+ Ảnh</span>
               </button>
               <button
                 type="button"
@@ -331,6 +416,34 @@ export function MarkdownComposerModal({
                 Sequence (Mermaid)
               </button>
             </div>
+
+            {showImageBar && (
+              <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-4 py-2.5 dark:border-zinc-800 dark:bg-[#0F1216]">
+                <input
+                  type="text"
+                  value={insertImgUrl}
+                  onChange={(e) => setInsertImgUrl(e.target.value)}
+                  placeholder="Dán link Google Photos (photos.app.goo.gl/...) hoặc URL ảnh"
+                  className="h-9 min-w-[220px] flex-1 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-mono text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100"
+                />
+                <input
+                  type="text"
+                  value={insertImgAlt}
+                  onChange={(e) => setInsertImgAlt(e.target.value)}
+                  placeholder="Chú thích ảnh"
+                  className="h-9 w-36 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100"
+                />
+                <button
+                  type="button"
+                  disabled={resolvingInsertImg || !insertImgUrl.trim()}
+                  onClick={handleInsertImage}
+                  className="h-9 rounded-lg bg-[#2563EB] px-3 text-xs font-semibold text-white cursor-pointer hover:bg-[#1D4ED8] disabled:opacity-50"
+                >
+                  {resolvingInsertImg ? 'Đang lấy ảnh...' : 'Chèn vào bài'}
+                </button>
+              </div>
+            )}
+
             <textarea
               aria-label="Nội dung Markdown"
               value={content}
@@ -347,6 +460,16 @@ export function MarkdownComposerModal({
             <h3 className="font-display text-2xl font-bold text-[#111315] dark:text-zinc-100">
               {title.trim() || 'Tiêu đề bài viết xem trước'}
             </h3>
+            {coverImage.trim() && (
+              <div className="my-4 overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-[#1B1F24]">
+                <ResolvedImage
+                  src={coverImage.trim()}
+                  alt="Ảnh bìa xem trước"
+                  className="max-h-56 w-full object-cover"
+                  fallbackClassName="h-44 rounded-none border-0"
+                />
+              </div>
+            )}
             {extractYoutubeId(youtubeInput) && (
               <div className="my-4 aspect-video overflow-hidden rounded-xl bg-zinc-900">
                 <iframe
@@ -389,11 +512,12 @@ export function MarkdownComposerModal({
             </button>
             <button
               type="button"
+              disabled={publishing}
               onClick={handlePublish}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#2563EB] px-5 py-2 text-sm font-semibold text-white cursor-pointer hover:bg-[#1D4ED8]"
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#2563EB] px-5 py-2 text-sm font-semibold text-white cursor-pointer hover:bg-[#1D4ED8] disabled:opacity-50"
             >
               <Save className="h-4 w-4" aria-hidden="true" />
-              <span>Lưu & Xem trên Blog</span>
+              <span>{publishing ? 'Đang lưu...' : 'Lưu & Xem trên Blog'}</span>
             </button>
           </div>
         </div>

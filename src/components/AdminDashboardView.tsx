@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   History,
+  Image as ImageIcon,
   LogIn,
   LogOut,
   Mail,
@@ -26,6 +27,7 @@ import {
   MERMAID_SEQUENCE_SNIPPET,
 } from '../utils/mermaidSnippets';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { ResolvedImage } from './ResolvedImage';
 import {
   fetchCollaborators,
   fetchTimelineLogs,
@@ -68,6 +70,7 @@ import { resolveAssetUrl } from '../utils/assetUrl';
 import {
   isGooglePhotosShareUrl,
   resolveGooglePhotosImageUrl,
+  resolveGooglePhotosLinksInMarkdown,
 } from '../utils/googlePhotosResolver';
 import { getOverviewDisplayState } from '../utils/overviewSelection';
 import { copyTextToClipboard } from '../utils/shareUrl';
@@ -151,6 +154,12 @@ export function AdminDashboardView({
   const [isNewPost, setIsNewPost] = useState(false);
   const [postForm, setPostForm] = useState<BlogPost | null>(null);
   const [postTagsText, setPostTagsText] = useState('');
+  const [resolvingPostCover, setResolvingPostCover] = useState(false);
+  const [postCoverHint, setPostCoverHint] = useState('');
+  const [showPostImageBar, setShowPostImageBar] = useState(false);
+  const [postInsertImgUrl, setPostInsertImgUrl] = useState('');
+  const [postInsertImgAlt, setPostInsertImgAlt] = useState('Ảnh minh hoạ');
+  const [resolvingPostInsertImg, setResolvingPostInsertImg] = useState(false);
 
   // Product form state
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
@@ -288,9 +297,18 @@ export function AdminDashboardView({
     setBusy(true);
     setErrorMessage('');
     try {
-      await saveSiteProfile(profileForm, user.uid, {
-        actorName: defaultAuthorName,
-      });
+      let nextHeroImage = profileForm.heroImage.trim();
+      if (isGooglePhotosShareUrl(nextHeroImage)) {
+        const resolvedHero = await resolveGooglePhotosImageUrl(nextHeroImage);
+        if (resolvedHero.resolved && resolvedHero.imageUrl) {
+          nextHeroImage = resolvedHero.imageUrl;
+        }
+      }
+      await saveSiteProfile(
+        { ...profileForm, heroImage: nextHeroImage },
+        user.uid,
+        { actorName: defaultAuthorName },
+      );
       await refreshSiteAndTimeline();
       notifySuccess('Đã cập nhật thông tin trang tổng quan & mạng xã hội.');
     } catch (err) {
@@ -381,6 +399,9 @@ export function AdminDashboardView({
     });
     setIsNewPost(true);
     setEditingPostId('new');
+    setPostCoverHint('');
+    setShowPostImageBar(false);
+    setPostInsertImgUrl('');
     setPostTagsText('Kiến thức máy tính, Markdown');
     setPostForm({
       id: '',
@@ -405,6 +426,9 @@ export function AdminDashboardView({
   const openEditPost = (post: BlogPost) => {
     setIsNewPost(false);
     setEditingPostId(post.id);
+    setPostCoverHint('');
+    setShowPostImageBar(false);
+    setPostInsertImgUrl('');
     setPostTagsText(post.tags.join(', '));
     setPostForm({
       ...post,
@@ -412,6 +436,53 @@ export function AdminDashboardView({
       showOnOverview: getOverviewDisplayState(post, posts, 3).visible,
       authorName: post.authorName || profile.ownerName,
     });
+  };
+
+  const handleResolvePostCover = async () => {
+    if (!postForm?.coverImage || !isGooglePhotosShareUrl(postForm.coverImage)) {
+      return;
+    }
+    setResolvingPostCover(true);
+    setPostCoverHint('');
+    setErrorMessage('');
+    const result = await resolveGooglePhotosImageUrl(postForm.coverImage);
+    setResolvingPostCover(false);
+    if (result.resolved && result.imageUrl) {
+      setPostForm((prev) =>
+        prev ? { ...prev, coverImage: result.imageUrl! } : prev,
+      );
+      setPostCoverHint('Đã tự động lấy link ảnh bìa gốc từ Google Photos.');
+    } else {
+      setPostCoverHint(
+        'Chưa lấy được link trực tiếp từ Google Photos. Bạn vẫn có thể lưu để hệ thống tự tải khi hiển thị hoặc dùng link lh3.googleusercontent.com.',
+      );
+    }
+  };
+
+  const handleInsertPostImage = async () => {
+    if (!postForm) return;
+    const raw = postInsertImgUrl.trim();
+    if (!raw) return;
+    let finalUrl = raw;
+    if (isGooglePhotosShareUrl(raw)) {
+      setResolvingPostInsertImg(true);
+      const res = await resolveGooglePhotosImageUrl(raw);
+      setResolvingPostInsertImg(false);
+      if (res.resolved && res.imageUrl) {
+        finalUrl = res.imageUrl;
+      }
+    }
+    const alt = postInsertImgAlt.trim() || 'Ảnh minh hoạ';
+    setPostForm((prev) =>
+      prev
+        ? {
+            ...prev,
+            content: `${prev.content}\n\n![${alt}](${finalUrl})`,
+          }
+        : prev,
+    );
+    setPostInsertImgUrl('');
+    setShowPostImageBar(false);
   };
 
   const handleSavePost = async (e: React.FormEvent) => {
@@ -423,6 +494,7 @@ export function AdminDashboardView({
     }
     setBusy(true);
     setErrorMessage('');
+    setPostCoverHint('');
     try {
       const parsedYt = postForm.youtubeId
         ? extractYoutubeId(postForm.youtubeId) || postForm.youtubeId.trim()
@@ -434,13 +506,29 @@ export function AdminDashboardView({
         .map((t) => t.trim())
         .filter(Boolean);
 
+      let finalCoverImage = (postForm.coverImage || '').trim();
+      if (finalCoverImage && isGooglePhotosShareUrl(finalCoverImage)) {
+        setResolvingPostCover(true);
+        const resolvedCover = await resolveGooglePhotosImageUrl(finalCoverImage);
+        setResolvingPostCover(false);
+        if (resolvedCover.resolved && resolvedCover.imageUrl) {
+          finalCoverImage = resolvedCover.imageUrl;
+        }
+      }
+
+      const mdResolved = await resolveGooglePhotosLinksInMarkdown(
+        postForm.content,
+      );
+
       await savePost(
         {
           ...postForm,
           id: isNewPost ? computedSlug : postForm.id,
           slug: computedSlug,
+          coverImage: finalCoverImage || undefined,
           youtubeId: parsedYt || undefined,
           tags: tags.length > 0 ? tags : ['Markdown'],
+          content: mdResolved.content,
           authorName: postForm.authorName?.trim() || defaultAuthorName,
         },
         user.uid,
@@ -452,6 +540,7 @@ export function AdminDashboardView({
       setPostForm(null);
       notifySuccess('Đã lưu bài viết lên Firestore.');
     } catch (err) {
+      setResolvingPostCover(false);
       setErrorMessage(
         err instanceof Error ? err.message : 'Lỗi khi lưu bài viết.',
       );
@@ -537,12 +626,24 @@ export function AdminDashboardView({
         .split('\n')
         .map((h) => h.trim())
         .filter(Boolean);
+      let finalProductImg = (productForm.imageUrl || '').trim();
+      if (finalProductImg && isGooglePhotosShareUrl(finalProductImg)) {
+        const resImg = await resolveGooglePhotosImageUrl(finalProductImg);
+        if (resImg.resolved && resImg.imageUrl) {
+          finalProductImg = resImg.imageUrl;
+        }
+      }
+      const mdDesc = await resolveGooglePhotosLinksInMarkdown(
+        productForm.description,
+      );
       await saveProduct(
         {
           ...productForm,
           id: isNewProduct
             ? slugifyVietnamese(productForm.name)
             : productForm.id,
+          imageUrl: finalProductImg || undefined,
+          description: mdDesc.content,
           stack,
           highlights,
           authorName: productForm.authorName?.trim() || defaultAuthorName,
@@ -1475,20 +1576,52 @@ export function AdminDashboardView({
                     className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
                   />
                 </div>
-                <div className="md:col-span-4">
-                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                    Ảnh bìa (URL tuỳ chọn)
+                <div className="md:col-span-6 space-y-2">
+                  <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                    Ảnh bìa (URL hoặc link Google Photos tuỳ chọn)
                   </label>
-                  <input
-                    type="text"
-                    value={postForm.coverImage || ''}
-                    onChange={(e) =>
-                      setPostForm({ ...postForm, coverImage: e.target.value })
-                    }
-                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm font-mono text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
-                  />
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      type="text"
+                      value={postForm.coverImage || ''}
+                      onChange={(e) => {
+                        setPostCoverHint('');
+                        setPostForm({ ...postForm, coverImage: e.target.value });
+                      }}
+                      placeholder="https://photos.app.goo.gl/... hoặc URL ảnh"
+                      className="h-10 flex-1 rounded-lg border border-zinc-200 bg-white px-3 text-sm font-mono text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
+                    />
+                    {isGooglePhotosShareUrl(postForm.coverImage) && (
+                      <button
+                        type="button"
+                        disabled={resolvingPostCover}
+                        onClick={handleResolvePostCover}
+                        className="min-h-[40px] rounded-lg border border-[#2563EB] bg-white px-3 py-2 text-xs font-semibold text-[#2563EB] whitespace-nowrap shrink-0 cursor-pointer hover:bg-blue-50 disabled:opacity-50 dark:border-[#60A5FA] dark:bg-[#1B1F24] dark:text-[#60A5FA] dark:hover:bg-blue-950/40"
+                      >
+                        {resolvingPostCover
+                          ? 'Đang lấy ảnh...'
+                          : 'Lấy link ảnh gốc'}
+                      </button>
+                    )}
+                  </div>
+                  {postCoverHint && (
+                    <p className="text-xs font-medium text-[#2563EB] dark:text-[#60A5FA]">
+                      {postCoverHint}
+                    </p>
+                  )}
+                  {postForm.coverImage?.trim() && (
+                    <div className="overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-[#1B1F24]">
+                      <ResolvedImage
+                        src={postForm.coverImage.trim()}
+                        alt="Xem trước ảnh bìa"
+                        className="h-28 w-full object-cover"
+                        fallbackClassName="h-28 rounded-none border-0"
+                        fallbackLabel="Chưa thể hiển thị ảnh bìa"
+                      />
+                    </div>
+                  )}
                 </div>
-                <div className="md:col-span-4">
+                <div className="md:col-span-3">
                   <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Tác giả (Author)
                   </label>
@@ -1502,7 +1635,7 @@ export function AdminDashboardView({
                     className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
                   />
                 </div>
-                <div className="md:col-span-4">
+                <div className="md:col-span-3">
                   <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Thẻ (ngăn cách bằng dấu phẩy)
                   </label>
@@ -1552,6 +1685,14 @@ export function AdminDashboardView({
                       </button>
                       <button
                         type="button"
+                        onClick={() => setShowPostImageBar((prev) => !prev)}
+                        className="inline-flex items-center gap-1 rounded border border-zinc-200 px-2 py-0.5 font-medium text-[#2563EB] cursor-pointer hover:bg-blue-50 dark:border-zinc-700 dark:text-[#60A5FA] dark:hover:bg-blue-950/40"
+                      >
+                        <ImageIcon className="h-3 w-3" aria-hidden="true" />
+                        <span>+ Ảnh</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() =>
                           setPostForm({
                             ...postForm,
@@ -1576,6 +1717,32 @@ export function AdminDashboardView({
                       </button>
                     </div>
                   </div>
+                  {showPostImageBar && (
+                    <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 p-2 dark:border-zinc-700 dark:bg-[#1B1F24]">
+                      <input
+                        type="text"
+                        value={postInsertImgUrl}
+                        onChange={(e) => setPostInsertImgUrl(e.target.value)}
+                        placeholder="Dán link Google Photos (photos.app.goo.gl/...) hoặc URL ảnh"
+                        className="h-9 min-w-[180px] flex-1 rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-mono text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-600 dark:bg-[#0B0D0F] dark:text-zinc-100"
+                      />
+                      <input
+                        type="text"
+                        value={postInsertImgAlt}
+                        onChange={(e) => setPostInsertImgAlt(e.target.value)}
+                        placeholder="Chú thích ảnh"
+                        className="h-9 w-28 rounded-md border border-zinc-200 bg-white px-2.5 text-xs text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-600 dark:bg-[#0B0D0F] dark:text-zinc-100"
+                      />
+                      <button
+                        type="button"
+                        disabled={resolvingPostInsertImg || !postInsertImgUrl.trim()}
+                        onClick={handleInsertPostImage}
+                        className="h-9 rounded-md bg-[#2563EB] px-3 text-xs font-semibold text-white cursor-pointer hover:bg-[#1D4ED8] disabled:opacity-50"
+                      >
+                        {resolvingPostInsertImg ? 'Đang lấy...' : 'Chèn'}
+                      </button>
+                    </div>
+                  )}
                   <textarea
                     rows={16}
                     value={postForm.content}
@@ -2028,11 +2195,12 @@ export function AdminDashboardView({
                       className="flex flex-col justify-between gap-4 rounded-2xl border border-zinc-200 bg-white p-4 sm:flex-row sm:items-center dark:border-zinc-800 dark:bg-[#14171B]"
                     >
                       <div className="flex items-center gap-4 min-w-0">
-                        <img
-                          src={resolveAssetUrl(ph.imageUrl)}
+                        <ResolvedImage
+                          src={ph.imageUrl}
                           alt={ph.title}
-                          referrerPolicy="no-referrer"
                           className="h-16 w-16 rounded-lg object-cover shrink-0 bg-zinc-200 dark:bg-zinc-800"
+                          fallbackClassName="h-16 w-16 min-h-0 rounded-lg shrink-0"
+                          showExternalLinkOnError={false}
                         />
                         <div className="min-w-0">
                           <h3 className="font-display text-base font-semibold text-[#111315] truncate dark:text-zinc-100">
