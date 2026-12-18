@@ -42,6 +42,7 @@ import {
   buildSectionPath,
   parseDeepLinkFromLocation,
 } from './utils/shareUrl';
+import { ThemeProvider } from './utils/theme';
 
 const CUSTOM_POSTS_STORAGE_KEY = 'curvecode_custom_markdown_posts_v1';
 const DEFAULT_PAGE_TITLE =
@@ -417,13 +418,14 @@ export default function App() {
   };
 
   return (
-    <ErrorBoundary>
-      <div className="flex min-h-screen flex-col bg-[#FAFAFA] text-[#111315]">
-        <Header
-          brand={profile.brand}
-          activeSection={activeSection}
-          onSelectSection={handleSelectSection}
-        />
+    <ThemeProvider>
+      <ErrorBoundary>
+        <div className="flex min-h-screen flex-col bg-[#FAFAFA] text-[#111315] dark:bg-[#0B0D0F] dark:text-zinc-100">
+          <Header
+            brand={profile.brand}
+            activeSection={activeSection}
+            onSelectSection={handleSelectSection}
+          />
 
         <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 sm:px-6">
           {activeSection === 'overview' && (
@@ -500,7 +502,8 @@ export default function App() {
           onClose={() => setComposerOpen(false)}
           onPublishDraft={handlePublishDraft}
         />
-      </div>
-    </ErrorBoundary>
+        </div>
+      </ErrorBoundary>
+    </ThemeProvider>
   );
 }

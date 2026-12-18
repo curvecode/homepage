@@ -71,7 +71,7 @@ export function SocialBar({ profile, compact = false }: SocialBarProps) {
           href={item.url}
           target={item.platform === 'email' ? undefined : '_blank'}
           rel={item.platform === 'email' ? undefined : 'noopener noreferrer'}
-          className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white text-zinc-700 transition-colors duration-150 hover:border-zinc-400 hover:text-[#111315] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${
+          className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white text-zinc-700 transition-colors duration-150 hover:border-zinc-400 hover:text-[#111315] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] dark:border-zinc-800 dark:bg-[#14171B] dark:text-zinc-300 dark:hover:border-zinc-600 dark:hover:text-zinc-100 ${
             compact
               ? 'px-3 py-1.5 text-xs font-medium'
               : 'px-3.5 py-2 text-sm font-medium'

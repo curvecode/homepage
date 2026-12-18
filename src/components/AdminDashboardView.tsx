@@ -5,6 +5,8 @@ import {
   Database,
   Edit3,
   ExternalLink,
+  Eye,
+  EyeOff,
   History,
   LogIn,
   LogOut,
@@ -42,6 +44,7 @@ import {
   saveSiteProfile,
   saveVideo,
   seedStarterContentToFirestore,
+  updateOverviewVisibility,
 } from '../services/cmsService';
 import {
   BlogPost,
@@ -66,6 +69,7 @@ import {
   isGooglePhotosShareUrl,
   resolveGooglePhotosImageUrl,
 } from '../utils/googlePhotosResolver';
+import { getOverviewDisplayState } from '../utils/overviewSelection';
 import { copyTextToClipboard } from '../utils/shareUrl';
 
 interface AdminDashboardViewProps {
@@ -298,6 +302,77 @@ export function AdminDashboardView({
     }
   };
 
+  const handleToggleOverviewVisibility = async <
+    T extends { id: string; published?: boolean; showOnOverview?: boolean },
+  >(
+    entityType: 'product' | 'post' | 'photo' | 'video',
+    item: T,
+    allItems: T[],
+    defaultLimit: number,
+    itemTitle: string,
+  ) => {
+    if (!user) return;
+    if (!hasCloudData) {
+      setErrorMessage(
+        'Dữ liệu mẫu chưa được lưu lên Firestore. Hãy bấm "Đồng bộ dữ liệu mẫu lên Firestore" ở góc trên trước khi tuỳ chỉnh hiển thị.',
+      );
+      return;
+    }
+    if (item.published === false) {
+      setErrorMessage(
+        'Mục này đang là Bản nháp. Hãy chuyển sang Công khai trước khi hiển thị ở trang Tổng quan.',
+      );
+      return;
+    }
+    setBusy(true);
+    setErrorMessage('');
+    try {
+      const publishedItems = allItems.filter((x) => x.published !== false);
+      const anyExplicit = publishedItems.some(
+        (x) => typeof x.showOnOverview === 'boolean',
+      );
+      const current = getOverviewDisplayState(item, allItems, defaultLimit);
+      const nextValue = !current.visible;
+
+      if (!anyExplicit) {
+        const legacyVisibleSiblings = publishedItems
+          .slice(0, defaultLimit)
+          .filter((sibling) => sibling.id !== item.id);
+        for (const sibling of legacyVisibleSiblings) {
+          await updateOverviewVisibility(
+            entityType,
+            sibling.id,
+            true,
+            itemTitle,
+            { skipTimelineLog: true, actorName: defaultAuthorName },
+          );
+        }
+      }
+
+      await updateOverviewVisibility(
+        entityType,
+        item.id,
+        nextValue,
+        itemTitle,
+        { actorName: defaultAuthorName },
+      );
+      await refreshSiteAndTimeline();
+      notifySuccess(
+        nextValue
+          ? `Đã bật hiển thị "${itemTitle}" trên trang Tổng quan.`
+          : `Đã ẩn "${itemTitle}" khỏi trang Tổng quan.`,
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Không thể cập nhật trạng thái hiển thị trên trang Tổng quan.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openNewPost = () => {
     const today = new Date().toLocaleDateString('vi-VN', {
       day: '2-digit',
@@ -322,6 +397,7 @@ export function AdminDashboardView({
       content:
         '## Nội dung chính\n\nViết bài chia sẻ của bạn tại đây bằng Markdown...\n',
       published: true,
+      showOnOverview: true,
       authorName: defaultAuthorName,
     });
   };
@@ -333,6 +409,7 @@ export function AdminDashboardView({
     setPostForm({
       ...post,
       published: post.published !== false,
+      showOnOverview: getOverviewDisplayState(post, posts, 3).visible,
       authorName: post.authorName || profile.ownerName,
     });
   };
@@ -424,6 +501,7 @@ export function AdminDashboardView({
       demoUrl: '',
       highlights: [],
       published: true,
+      showOnOverview: true,
       authorName: defaultAuthorName,
     });
   };
@@ -436,6 +514,7 @@ export function AdminDashboardView({
     setProductForm({
       ...product,
       published: product.published !== false,
+      showOnOverview: getOverviewDisplayState(product, products, 2).visible,
       authorName: product.authorName || profile.ownerName,
     });
   };
@@ -502,6 +581,7 @@ export function AdminDashboardView({
       aspect: 'landscape',
       story: '',
       published: true,
+      showOnOverview: true,
       authorName: defaultAuthorName,
     });
   };
@@ -586,6 +666,7 @@ export function AdminDashboardView({
       publishedAt: 'Hôm nay',
       description: '',
       published: true,
+      showOnOverview: true,
       authorName: defaultAuthorName,
     });
   };
@@ -788,9 +869,68 @@ export function AdminDashboardView({
     }
   };
 
+  const timelineCounts = useMemo(() => {
+    const publishedCount = timelineLogs.filter(
+      (item) =>
+        item.published || item.action === 'publish' || item.action === 'sync',
+    ).length;
+    const editsCount = timelineLogs.filter(
+      (item) =>
+        item.action === 'update' ||
+        item.action === 'create' ||
+        item.action === 'note',
+    ).length;
+    const deletesCount = timelineLogs.filter(
+      (item) => item.action === 'delete',
+    ).length;
+    return {
+      all: timelineLogs.length,
+      published: publishedCount,
+      edits: editsCount,
+      deletes: deletesCount,
+    };
+  }, [timelineLogs]);
+
+  const filteredTimelineLogs = useMemo(() => {
+    const q = timelineQuery.trim().toLowerCase();
+    return timelineLogs.filter((entry) => {
+      if (
+        timelineFilter === 'published' &&
+        !(
+          entry.published ||
+          entry.action === 'publish' ||
+          entry.action === 'sync'
+        )
+      ) {
+        return false;
+      }
+      if (
+        timelineFilter === 'edits' &&
+        !(
+          entry.action === 'update' ||
+          entry.action === 'create' ||
+          entry.action === 'note'
+        )
+      ) {
+        return false;
+      }
+      if (timelineFilter === 'deletes' && entry.action !== 'delete') {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        entry.entityTitle.toLowerCase().includes(q) ||
+        entry.summary.toLowerCase().includes(q) ||
+        entry.actorName.toLowerCase().includes(q) ||
+        entry.actorEmail.toLowerCase().includes(q) ||
+        entry.entityId.toLowerCase().includes(q)
+      );
+    });
+  }, [timelineLogs, timelineFilter, timelineQuery]);
+
   if (!authReady) {
     return (
-      <div className="py-20 text-center text-sm text-zinc-500">
+      <div className="py-20 text-center text-sm text-zinc-500 dark:text-zinc-400">
         Đang kiểm tra phiên đăng nhập Firebase...
       </div>
     );
@@ -798,20 +938,20 @@ export function AdminDashboardView({
 
   if (!user) {
     return (
-      <div className="mx-auto my-12 max-w-xl rounded-2xl border border-zinc-200 bg-white p-8 text-center">
-        <h1 className="font-display text-2xl font-bold text-[#111315]">
+      <div className="mx-auto my-12 max-w-xl rounded-2xl border border-zinc-200 bg-white p-8 text-center dark:border-zinc-800 dark:bg-[#14171B]">
+        <h1 className="font-display text-2xl font-bold text-[#111315] dark:text-zinc-100">
           Trang quản trị nội dung (Firebase CMS)
         </h1>
-        <p className="mt-3 text-sm leading-relaxed text-zinc-600">
+        <p className="mt-3 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
           Đăng nhập bằng tài khoản Google quản trị (
-          <code className="font-mono text-xs text-[#111315]">
+          <code className="font-mono text-xs text-[#111315] dark:text-zinc-200">
             {ADMIN_EMAIL}
           </code>
           ) hoặc email cộng tác viên đã được mời để thêm, sửa hoặc xoá trực tiếp sản phẩm, bài viết Markdown, ảnh điện thoại và video YouTube.
         </p>
 
         {errorMessage && (
-          <p className="mt-4 text-xs font-medium text-red-600">
+          <p className="mt-4 text-xs font-medium text-red-600 dark:text-red-400">
             {errorMessage}
           </p>
         )}
@@ -830,17 +970,17 @@ export function AdminDashboardView({
 
   if (!canManageContent) {
     return (
-      <div className="mx-auto my-12 max-w-xl rounded-2xl border border-red-200 bg-white p-8 text-center">
+      <div className="mx-auto my-12 max-w-xl rounded-2xl border border-red-200 bg-white p-8 text-center dark:border-red-900/60 dark:bg-[#14171B]">
         <ShieldAlert
-          className="mx-auto h-8 w-8 text-red-600"
+          className="mx-auto h-8 w-8 text-red-600 dark:text-red-400"
           aria-hidden="true"
         />
-        <h1 className="mt-3 font-display text-xl font-bold text-[#111315]">
+        <h1 className="mt-3 font-display text-xl font-bold text-[#111315] dark:text-zinc-100">
           Không có quyền quản trị
         </h1>
-        <p className="mt-2 text-sm text-zinc-600">
-          Tài khoản <span className="font-medium">{user.email}</span> hiện chưa được cấp quyền cộng tác viên hoặc đang tạm khoá. Chỉ chủ sở hữu (
-          <code className="font-mono text-xs text-[#111315]">
+        <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+          Tài khoản <span className="font-medium text-[#111315] dark:text-zinc-200">{user.email}</span> hiện chưa được cấp quyền cộng tác viên hoặc đang tạm khoá. Chỉ chủ sở hữu (
+          <code className="font-mono text-xs text-[#111315] dark:text-zinc-200">
             {ADMIN_EMAIL}
           </code>
           ) hoặc email được mời mới được phép ghi vào Firestore.
@@ -848,7 +988,7 @@ export function AdminDashboardView({
         <button
           type="button"
           onClick={handleSignOut}
-          className="mt-6 inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 px-4 py-2 text-sm font-medium text-[#111315] cursor-pointer hover:bg-zinc-50"
+          className="mt-6 inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 px-4 py-2 text-sm font-medium text-[#111315] cursor-pointer hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-[#1B1F24]"
         >
           <LogOut className="h-4 w-4" aria-hidden="true" />
           <span>Đăng xuất & đổi tài khoản</span>
@@ -863,53 +1003,6 @@ export function AdminDashboardView({
       : cmsRole === 'admin'
         ? 'Đồng quản trị'
         : 'Biên tập viên';
-
-  const timelineCounts = useMemo(() => {
-    const publishedCount = timelineLogs.filter(
-      (item) => item.published || item.action === 'publish' || item.action === 'sync',
-    ).length;
-    const editsCount = timelineLogs.filter(
-      (item) => item.action === 'update' || item.action === 'create' || item.action === 'note',
-    ).length;
-    const deletesCount = timelineLogs.filter(
-      (item) => item.action === 'delete',
-    ).length;
-    return {
-      all: timelineLogs.length,
-      published: publishedCount,
-      edits: editsCount,
-      deletes: deletesCount,
-    };
-  }, [timelineLogs]);
-
-  const filteredTimelineLogs = useMemo(() => {
-    const q = timelineQuery.trim().toLowerCase();
-    return timelineLogs.filter((entry) => {
-      if (
-        timelineFilter === 'published' &&
-        !(entry.published || entry.action === 'publish' || entry.action === 'sync')
-      ) {
-        return false;
-      }
-      if (
-        timelineFilter === 'edits' &&
-        !(entry.action === 'update' || entry.action === 'create' || entry.action === 'note')
-      ) {
-        return false;
-      }
-      if (timelineFilter === 'deletes' && entry.action !== 'delete') {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        entry.entityTitle.toLowerCase().includes(q) ||
-        entry.summary.toLowerCase().includes(q) ||
-        entry.actorName.toLowerCase().includes(q) ||
-        entry.actorEmail.toLowerCase().includes(q) ||
-        entry.entityId.toLowerCase().includes(q)
-      );
-    });
-  }, [timelineLogs, timelineFilter, timelineQuery]);
 
   const visibleTabs: { id: AdminTab; label: string }[] = [
     { id: 'posts', label: `Bài viết (${posts.length})` },
@@ -933,18 +1026,18 @@ export function AdminDashboardView({
   return (
     <div className="space-y-8 py-10">
       {/* Top Admin Header */}
-      <div className="flex flex-col justify-between gap-4 border-b border-zinc-200 pb-6 lg:flex-row lg:items-center">
+      <div className="flex flex-col justify-between gap-4 border-b border-zinc-200 pb-6 lg:flex-row lg:items-center dark:border-zinc-800">
         <div>
-          <h1 className="font-display text-3xl font-bold tracking-tight text-[#111315]">
+          <h1 className="font-display text-3xl font-bold tracking-tight text-[#111315] dark:text-zinc-100">
             Quản trị nội dung CurveCode
           </h1>
-          <p className="mt-1 text-sm text-zinc-600">
-            Đang đăng nhập: <span className="font-medium">{user.email}</span> (
-            <span className="font-medium text-[#2563EB]">
+          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+            Đang đăng nhập: <span className="font-medium text-[#111315] dark:text-zinc-200">{user.email}</span> (
+            <span className="font-medium text-[#2563EB] dark:text-[#60A5FA]">
               {roleDisplayLabel}
             </span>
             ) · Tác giả mặc định:{' '}
-            <span className="font-medium text-[#111315]">
+            <span className="font-medium text-[#111315] dark:text-zinc-200">
               {defaultAuthorName}
             </span>
           </p>
@@ -956,9 +1049,9 @@ export function AdminDashboardView({
               type="button"
               disabled={busy}
               onClick={handleSeedCloud}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-2 text-xs sm:text-sm font-medium text-[#111315] cursor-pointer hover:bg-zinc-50 disabled:opacity-50"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-2 text-xs sm:text-sm font-medium text-[#111315] cursor-pointer hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-[#14171B] dark:text-zinc-200 dark:hover:bg-[#1B1F24]"
             >
-              <Database className="h-4 w-4 text-[#2563EB]" aria-hidden="true" />
+              <Database className="h-4 w-4 text-[#2563EB] dark:text-[#60A5FA]" aria-hidden="true" />
               <span>
                 {hasCloudData
                   ? 'Khôi phục dữ liệu mẫu lên Cloud'
@@ -970,7 +1063,7 @@ export function AdminDashboardView({
           <button
             type="button"
             onClick={handleSignOut}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-2 text-xs sm:text-sm font-medium text-zinc-700 cursor-pointer hover:bg-zinc-50"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-2 text-xs sm:text-sm font-medium text-zinc-700 cursor-pointer hover:bg-zinc-50 dark:border-zinc-700 dark:bg-[#14171B] dark:text-zinc-300 dark:hover:bg-[#1B1F24]"
           >
             <LogOut className="h-4 w-4" aria-hidden="true" />
             <span>Đăng xuất</span>
@@ -979,14 +1072,14 @@ export function AdminDashboardView({
       </div>
 
       {statusMessage && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
           <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{statusMessage}</span>
         </div>
       )}
 
       {errorMessage && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
           {errorMessage}
         </div>
       )}
@@ -995,7 +1088,7 @@ export function AdminDashboardView({
       <div
         role="tablist"
         aria-label="Mục quản trị"
-        className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-zinc-200/70 p-1"
+        className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-zinc-200/70 p-1 dark:border dark:border-zinc-800 dark:bg-[#14171B]"
       >
         {visibleTabs.map((tab) => {
           const active = activeTab === tab.id;
@@ -1008,8 +1101,8 @@ export function AdminDashboardView({
               onClick={() => setActiveTab(tab.id)}
               className={`min-h-[38px] rounded-md px-3.5 py-1.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 active
-                  ? 'bg-white text-[#111315] shadow-xs'
-                  : 'text-zinc-600 hover:text-[#111315]'
+                  ? 'bg-white text-[#111315] shadow-xs dark:bg-[#242931] dark:text-zinc-100'
+                  : 'text-zinc-600 hover:text-[#111315] dark:text-zinc-400 dark:hover:text-zinc-100'
               }`}
             >
               {tab.label}
@@ -1022,11 +1115,11 @@ export function AdminDashboardView({
       {activeTab === 'profile' && (
         <form
           onSubmit={handleSaveProfile}
-          className="space-y-6 rounded-2xl border border-zinc-200 bg-white p-6"
+          className="space-y-6 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#14171B]"
         >
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-600">
+              <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                 Tên thương hiệu (Header)
               </label>
               <input
@@ -1035,11 +1128,11 @@ export function AdminDashboardView({
                 onChange={(e) =>
                   setProfileForm({ ...profileForm, brand: e.target.value })
                 }
-                className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-600">
+              <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                 Vai trò / Dòng giới thiệu phụ
               </label>
               <input
@@ -1048,11 +1141,11 @@ export function AdminDashboardView({
                 onChange={(e) =>
                   setProfileForm({ ...profileForm, role: e.target.value })
                 }
-                className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
               />
             </div>
             <div className="md:col-span-2">
-              <label className="mb-1 block text-xs font-medium text-zinc-600">
+              <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                 Tiêu đề lớn trang chủ (Hero Headline)
               </label>
               <input
@@ -1061,11 +1154,11 @@ export function AdminDashboardView({
                 onChange={(e) =>
                   setProfileForm({ ...profileForm, headline: e.target.value })
                 }
-                className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
               />
             </div>
             <div className="md:col-span-2">
-              <label className="mb-1 block text-xs font-medium text-zinc-600">
+              <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                 Giới thiệu bản thân
               </label>
               <textarea
@@ -1074,11 +1167,11 @@ export function AdminDashboardView({
                 onChange={(e) =>
                   setProfileForm({ ...profileForm, bio: e.target.value })
                 }
-                className="w-full rounded-lg border border-zinc-200 p-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                className="w-full rounded-lg border border-zinc-200 bg-white p-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-600">
+              <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                 Link GitHub
               </label>
               <input
@@ -1087,11 +1180,11 @@ export function AdminDashboardView({
                 onChange={(e) =>
                   setProfileForm({ ...profileForm, githubUrl: e.target.value })
                 }
-                className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-600">
+              <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                 Link YouTube
               </label>
               <input
@@ -1100,11 +1193,11 @@ export function AdminDashboardView({
                 onChange={(e) =>
                   setProfileForm({ ...profileForm, youtubeUrl: e.target.value })
                 }
-                className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-600">
+              <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                 Link Facebook
               </label>
               <input
@@ -1116,11 +1209,11 @@ export function AdminDashboardView({
                     facebookUrl: e.target.value,
                   })
                 }
-                className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-600">
+              <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                 Email liên hệ công khai
               </label>
               <input
@@ -1132,11 +1225,11 @@ export function AdminDashboardView({
                     contactEmail: e.target.value,
                   })
                 }
-                className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
               />
             </div>
             <div className="md:col-span-2">
-              <label className="mb-1 block text-xs font-medium text-zinc-600">
+              <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                 Ảnh đại diện Hero (URL)
               </label>
               <input
@@ -1145,12 +1238,12 @@ export function AdminDashboardView({
                 onChange={(e) =>
                   setProfileForm({ ...profileForm, heroImage: e.target.value })
                 }
-                className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm font-mono focus:border-[#2563EB] focus:outline-none"
+                className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm font-mono text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
               />
             </div>
           </div>
 
-          <div className="flex justify-end border-t border-zinc-100 pt-4">
+          <div className="flex justify-end border-t border-zinc-100 pt-4 dark:border-zinc-800">
             <button
               type="submit"
               disabled={busy}
@@ -1169,7 +1262,7 @@ export function AdminDashboardView({
           {!postForm ? (
             <>
               <div className="flex items-center justify-between">
-                <p className="text-sm text-zinc-600">
+                <p className="text-sm text-zinc-600 dark:text-zinc-400">
                   Quản lý bài viết Markdown cho mục Kiến thức máy tính và Công thức nấu ăn.
                 </p>
                 <button
@@ -1182,71 +1275,113 @@ export function AdminDashboardView({
                 </button>
               </div>
 
-              <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white">
-                {posts.map((post) => (
-                  <div
-                    key={post.id}
-                    className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
-                        <span className="font-medium text-[#2563EB]">
-                          {post.categoryLabel}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-medium text-zinc-700">
-                          Author: {post.authorName?.trim() || profile.ownerName}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span>{post.publishedAt}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>
-                          {post.published === false ? 'Bản nháp' : 'Công khai'}
-                        </span>
+              <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-[#14171B]">
+                {posts.map((post) => {
+                  const overviewState = getOverviewDisplayState(post, posts, 3);
+                  return (
+                    <div
+                      key={post.id}
+                      className="flex flex-col justify-between gap-4 p-5 lg:flex-row lg:items-center"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                          <span className="font-medium text-[#2563EB] dark:text-[#60A5FA]">
+                            {post.categoryLabel}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                            Author: {post.authorName?.trim() || profile.ownerName}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>{post.publishedAt}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {post.published === false ? 'Bản nháp' : 'Công khai'}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={
+                              overviewState.visible
+                                ? 'font-medium text-emerald-700 dark:text-emerald-400'
+                                : 'text-zinc-400 dark:text-zinc-500'
+                            }
+                          >
+                            {overviewState.visible
+                              ? 'Hiện ở Tổng quan'
+                              : 'Ẩn khỏi Tổng quan'}
+                          </span>
+                        </div>
+                        <h3 className="font-display text-lg font-semibold text-[#111315] dark:text-zinc-100">
+                          {post.title}
+                        </h3>
                       </div>
-                      <h3 className="font-display text-lg font-semibold text-[#111315]">
-                        {post.title}
-                      </h3>
-                    </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => downloadPostAsMarkdown(post)}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 cursor-pointer hover:bg-zinc-50"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Tải .md</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openEditPost(post)}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-[#111315] cursor-pointer hover:bg-zinc-50"
-                      >
-                        <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Chỉnh sửa</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleDeletePost(post.id, post.title)}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 cursor-pointer hover:bg-red-50 disabled:opacity-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Xoá</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            handleToggleOverviewVisibility(
+                              'post',
+                              post,
+                              posts,
+                              3,
+                              post.title,
+                            )
+                          }
+                          className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                            overviewState.visible
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70'
+                              : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50 hover:text-[#111315] dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-[#1B1F24] dark:hover:text-zinc-100'
+                          }`}
+                        >
+                          {overviewState.visible ? (
+                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : (
+                            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          <span>
+                            {overviewState.visible ? 'Tổng quan: Bật' : 'Tổng quan: Tắt'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => downloadPostAsMarkdown(post)}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 cursor-pointer hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-[#1B1F24]"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Tải .md</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditPost(post)}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-[#111315] whitespace-nowrap shrink-0 cursor-pointer hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-[#1B1F24]"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Chỉnh sửa</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleDeletePost(post.id, post.title)}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 whitespace-nowrap shrink-0 cursor-pointer hover:bg-red-50 disabled:opacity-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Xoá</span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </>
           ) : (
             <form
               onSubmit={handleSavePost}
-              className="space-y-5 rounded-2xl border border-zinc-200 bg-white p-6"
+              className="space-y-5 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#14171B]"
             >
-              <div className="flex items-center justify-between border-b border-zinc-100 pb-4">
-                <h2 className="font-display text-xl font-bold text-[#111315]">
+              <div className="flex items-center justify-between border-b border-zinc-100 pb-4 dark:border-zinc-800">
+                <h2 className="font-display text-xl font-bold text-[#111315] dark:text-zinc-100">
                   {isNewPost ? 'Tạo bài viết Markdown mới' : `Chỉnh sửa: ${postForm.title}`}
                 </h2>
                 <button
@@ -1255,7 +1390,7 @@ export function AdminDashboardView({
                     setEditingPostId(null);
                     setPostForm(null);
                   }}
-                  className="text-sm font-medium text-zinc-500 cursor-pointer hover:text-[#111315]"
+                  className="text-sm font-medium text-zinc-500 cursor-pointer hover:text-[#111315] dark:text-zinc-400 dark:hover:text-zinc-100"
                 >
                   Huỷ
                 </button>
@@ -1263,7 +1398,7 @@ export function AdminDashboardView({
 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
                 <div className="md:col-span-6">
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Tiêu đề bài viết
                   </label>
                   <input
@@ -1272,11 +1407,11 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setPostForm({ ...postForm, title: e.target.value })
                     }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div className="md:col-span-3">
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Chuyên mục
                   </label>
                   <select
@@ -1289,14 +1424,14 @@ export function AdminDashboardView({
                           | 'cooking',
                       })
                     }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   >
                     <option value="computer-science">Kiến thức máy tính</option>
                     <option value="cooking">Công thức nấu ăn</option>
                   </select>
                 </div>
                 <div className="md:col-span-3">
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Trạng thái hiển thị
                   </label>
                   <select
@@ -1307,14 +1442,14 @@ export function AdminDashboardView({
                         published: e.target.value === 'published',
                       })
                     }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   >
                     <option value="published">Công khai trên trang</option>
                     <option value="draft">Lưu bản nháp (ẩn)</option>
                   </select>
                 </div>
                 <div className="md:col-span-8">
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Mô tả ngắn (Excerpt)
                   </label>
                   <input
@@ -1323,11 +1458,11 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setPostForm({ ...postForm, excerpt: e.target.value })
                     }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div className="md:col-span-4">
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Link/ID YouTube đính kèm
                   </label>
                   <input
@@ -1337,11 +1472,11 @@ export function AdminDashboardView({
                       setPostForm({ ...postForm, youtubeId: e.target.value })
                     }
                     placeholder="https://youtu.be/..."
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div className="md:col-span-4">
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Ảnh bìa (URL tuỳ chọn)
                   </label>
                   <input
@@ -1350,11 +1485,11 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setPostForm({ ...postForm, coverImage: e.target.value })
                     }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm font-mono focus:border-[#2563EB] focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm font-mono text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div className="md:col-span-4">
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Tác giả (Author)
                   </label>
                   <input
@@ -1364,26 +1499,42 @@ export function AdminDashboardView({
                       setPostForm({ ...postForm, authorName: e.target.value })
                     }
                     placeholder={defaultAuthorName}
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div className="md:col-span-4">
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Thẻ (ngăn cách bằng dấu phẩy)
                   </label>
                   <input
                     type="text"
                     value={postTagsText}
                     onChange={(e) => setPostTagsText(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
+                </div>
+                <div className="md:col-span-12">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 cursor-pointer select-none dark:text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(postForm.showOnOverview)}
+                      onChange={(e) =>
+                        setPostForm({
+                          ...postForm,
+                          showOnOverview: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 rounded border-zinc-300 text-[#2563EB] focus:ring-[#2563EB] dark:border-zinc-600 dark:bg-[#1B1F24]"
+                    />
+                    <span>Hiển thị bài viết này ở trang Tổng quan</span>
+                  </label>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <div>
                   <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                    <label className="text-xs font-medium text-zinc-600">
+                    <label className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
                       Nội dung Markdown
                     </label>
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -1395,7 +1546,7 @@ export function AdminDashboardView({
                             content: `${postForm.content}\n\n## Tiêu đề mục mới\n\nNội dung...`,
                           })
                         }
-                        className="rounded border border-zinc-200 px-2 py-0.5 text-zinc-700 cursor-pointer hover:bg-zinc-100"
+                        className="rounded border border-zinc-200 px-2 py-0.5 text-zinc-700 cursor-pointer hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-[#1B1F24]"
                       >
                         + H2
                       </button>
@@ -1407,7 +1558,7 @@ export function AdminDashboardView({
                             content: `${postForm.content}\n\n${MERMAID_FLOWCHART_SNIPPET}`,
                           })
                         }
-                        className="rounded border border-zinc-200 px-2 py-0.5 font-medium text-[#2563EB] cursor-pointer hover:bg-blue-50"
+                        className="rounded border border-zinc-200 px-2 py-0.5 font-medium text-[#2563EB] cursor-pointer hover:bg-blue-50 dark:border-zinc-700 dark:text-[#60A5FA] dark:hover:bg-blue-950/40"
                       >
                         + Flowchart
                       </button>
@@ -1419,7 +1570,7 @@ export function AdminDashboardView({
                             content: `${postForm.content}\n\n${MERMAID_SEQUENCE_SNIPPET}`,
                           })
                         }
-                        className="rounded border border-zinc-200 px-2 py-0.5 font-medium text-[#2563EB] cursor-pointer hover:bg-blue-50"
+                        className="rounded border border-zinc-200 px-2 py-0.5 font-medium text-[#2563EB] cursor-pointer hover:bg-blue-50 dark:border-zinc-700 dark:text-[#60A5FA] dark:hover:bg-blue-950/40"
                       >
                         + Sequence
                       </button>
@@ -1431,25 +1582,25 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setPostForm({ ...postForm, content: e.target.value })
                     }
-                    className="w-full rounded-xl border border-zinc-200 bg-[#FAFAFA] p-4 font-mono text-sm leading-relaxed focus:border-[#2563EB] focus:outline-none"
+                    className="w-full rounded-xl border border-zinc-200 bg-[#FAFAFA] p-4 font-mono text-sm leading-relaxed text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#0B0D0F] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
                 </div>
-                <div className="max-h-[450px] overflow-y-auto rounded-xl border border-zinc-200 bg-white p-5">
-                  <div className="mb-3 text-xs font-medium text-zinc-400">
+                <div className="max-h-[450px] overflow-y-auto rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#0F1216]">
+                  <div className="mb-3 text-xs font-medium text-zinc-400 dark:text-zinc-500">
                     Xem trước Markdown & Mermaid
                   </div>
                   <MarkdownRenderer content={postForm.content} />
                 </div>
               </div>
 
-              <div className="flex justify-end gap-3 border-t border-zinc-100 pt-4">
+              <div className="flex justify-end gap-3 border-t border-zinc-100 pt-4 dark:border-zinc-800">
                 <button
                   type="button"
                   onClick={() => {
                     setEditingPostId(null);
                     setPostForm(null);
                   }}
-                  className="min-h-[42px] rounded-lg border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-700 cursor-pointer hover:bg-zinc-50"
+                  className="min-h-[42px] rounded-lg border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-700 cursor-pointer hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-[#1B1F24]"
                 >
                   Huỷ
                 </button>
@@ -1473,7 +1624,7 @@ export function AdminDashboardView({
           {!productForm ? (
             <>
               <div className="flex items-center justify-between">
-                <p className="text-sm text-zinc-600">
+                <p className="text-sm text-zinc-600 dark:text-zinc-400">
                   Thêm hoặc chỉnh sửa danh sách sản phẩm hiển thị trên trang chủ và mục Sản phẩm.
                 </p>
                 <button
@@ -1486,62 +1637,118 @@ export function AdminDashboardView({
                 </button>
               </div>
 
-              <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white">
-                {products.map((prod) => (
-                  <div
-                    key={prod.id}
-                    className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center"
-                  >
-                    <div>
-                      <div className="text-xs text-zinc-500">
-                        {prod.categoryLabel} · {prod.year} · Author:{' '}
-                        {prod.authorName?.trim() || profile.ownerName} ·{' '}
-                        {prod.stack.join(' / ')}
+              <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-[#14171B]">
+                {products.map((prod) => {
+                  const overviewState = getOverviewDisplayState(
+                    prod,
+                    products,
+                    2,
+                  );
+                  return (
+                    <div
+                      key={prod.id}
+                      className="flex flex-col justify-between gap-4 p-5 lg:flex-row lg:items-center"
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                          <span>{prod.categoryLabel}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums">{prod.year}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            Author: {prod.authorName?.trim() || profile.ownerName}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>{prod.stack.join(' / ')}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {prod.published === false ? 'Bản nháp' : 'Công khai'}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={
+                              overviewState.visible
+                                ? 'font-medium text-emerald-700 dark:text-emerald-400'
+                                : 'text-zinc-400 dark:text-zinc-500'
+                            }
+                          >
+                            {overviewState.visible
+                              ? 'Hiện ở Tổng quan'
+                              : 'Ẩn khỏi Tổng quan'}
+                          </span>
+                        </div>
+                        <h3 className="mt-1 font-display text-lg font-semibold text-[#111315] dark:text-zinc-100">
+                          {prod.name}
+                        </h3>
+                        <p className="text-sm text-zinc-600 dark:text-zinc-400">{prod.tagline}</p>
                       </div>
-                      <h3 className="mt-1 font-display text-lg font-semibold text-[#111315]">
-                        {prod.name}
-                      </h3>
-                      <p className="text-sm text-zinc-600">{prod.tagline}</p>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            handleToggleOverviewVisibility(
+                              'product',
+                              prod,
+                              products,
+                              2,
+                              prod.name,
+                            )
+                          }
+                          className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                            overviewState.visible
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70'
+                              : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50 hover:text-[#111315] dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-[#1B1F24] dark:hover:text-zinc-100'
+                          }`}
+                        >
+                          {overviewState.visible ? (
+                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : (
+                            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          <span>
+                            {overviewState.visible ? 'Tổng quan: Bật' : 'Tổng quan: Tắt'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditProduct(prod)}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-[#111315] whitespace-nowrap shrink-0 cursor-pointer hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-[#1B1F24]"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Sửa</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            setBusy(true);
+                            await removeProduct(prod.id, {
+                              actorName: defaultAuthorName,
+                              itemTitle: prod.name,
+                            });
+                            await refreshSiteAndTimeline();
+                            setBusy(false);
+                            notifySuccess('Đã xoá sản phẩm.');
+                          }}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 whitespace-nowrap shrink-0 cursor-pointer hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Xoá</span>
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => openEditProduct(prod)}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-[#111315] cursor-pointer hover:bg-zinc-50"
-                      >
-                        <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Sửa</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={async () => {
-                          setBusy(true);
-                          await removeProduct(prod.id, {
-                            actorName: defaultAuthorName,
-                            itemTitle: prod.name,
-                          });
-                          await refreshSiteAndTimeline();
-                          setBusy(false);
-                          notifySuccess('Đã xoá sản phẩm.');
-                        }}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 cursor-pointer hover:bg-red-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Xoá</span>
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </>
           ) : (
             <form
               onSubmit={handleSaveProduct}
-              className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6"
+              className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#14171B]"
             >
-              <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
-                <h2 className="font-display text-xl font-bold text-[#111315]">
+              <div className="flex items-center justify-between border-b border-zinc-100 pb-3 dark:border-zinc-800">
+                <h2 className="font-display text-xl font-bold text-[#111315] dark:text-zinc-100">
                   {editingProductId === 'new'
                     ? 'Thêm sản phẩm mới'
                     : `Sửa sản phẩm: ${productForm.name}`}
@@ -1549,14 +1756,14 @@ export function AdminDashboardView({
                 <button
                   type="button"
                   onClick={() => setProductForm(null)}
-                  className="text-sm text-zinc-500 cursor-pointer hover:text-[#111315]"
+                  className="text-sm text-zinc-500 cursor-pointer hover:text-[#111315] dark:text-zinc-400 dark:hover:text-zinc-100"
                 >
                   Huỷ
                 </button>
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Tên sản phẩm
                   </label>
                   <input
@@ -1565,11 +1772,11 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setProductForm({ ...productForm, name: e.target.value })
                     }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Danh mục
                   </label>
                   <select
@@ -1587,7 +1794,7 @@ export function AdminDashboardView({
                         categoryLabel: labels[val],
                       });
                     }}
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   >
                     <option value="devtools">Công cụ Dev</option>
                     <option value="web">Web & Blog</option>
@@ -1595,7 +1802,7 @@ export function AdminDashboardView({
                   </select>
                 </div>
                 <div className="md:col-span-2">
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Mô tả 1 dòng (Tagline)
                   </label>
                   <input
@@ -1607,15 +1814,15 @@ export function AdminDashboardView({
                         tagline: e.target.value,
                       })
                     }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div className="md:col-span-2 grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <div>
                     <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                      <label className="text-xs font-medium text-zinc-600">
+                      <label className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
                         Mô tả chi tiết (Hỗ trợ Markdown & Mermaid) ·{' '}
-                        <span className="font-mono tabular-nums text-zinc-400">
+                        <span className="font-mono tabular-nums text-zinc-400 dark:text-zinc-500">
                           {productForm.description.length}/2500
                         </span>
                       </label>
@@ -1630,7 +1837,7 @@ export function AdminDashboardView({
                                 : MERMAID_FLOWCHART_SNIPPET,
                             })
                           }
-                          className="rounded border border-zinc-200 px-2 py-0.5 font-medium text-[#2563EB] cursor-pointer hover:bg-blue-50"
+                          className="rounded border border-zinc-200 px-2 py-0.5 font-medium text-[#2563EB] cursor-pointer hover:bg-blue-50 dark:border-zinc-700 dark:text-[#60A5FA] dark:hover:bg-blue-950/40"
                         >
                           + Flowchart
                         </button>
@@ -1644,7 +1851,7 @@ export function AdminDashboardView({
                                 : MERMAID_SEQUENCE_SNIPPET,
                             })
                           }
-                          className="rounded border border-zinc-200 px-2 py-0.5 font-medium text-[#2563EB] cursor-pointer hover:bg-blue-50"
+                          className="rounded border border-zinc-200 px-2 py-0.5 font-medium text-[#2563EB] cursor-pointer hover:bg-blue-50 dark:border-zinc-700 dark:text-[#60A5FA] dark:hover:bg-blue-950/40"
                         >
                           + Sequence
                         </button>
@@ -1660,35 +1867,35 @@ export function AdminDashboardView({
                           description: e.target.value,
                         })
                       }
-                      className="w-full rounded-xl border border-zinc-200 bg-[#FAFAFA] p-3.5 font-mono text-sm leading-relaxed focus:border-[#2563EB] focus:outline-none"
+                      className="w-full rounded-xl border border-zinc-200 bg-[#FAFAFA] p-3.5 font-mono text-sm leading-relaxed text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#0B0D0F] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                     />
                   </div>
-                  <div className="max-h-[290px] overflow-y-auto rounded-xl border border-zinc-200 bg-white p-4">
-                    <div className="mb-2 text-xs font-medium text-zinc-400">
+                  <div className="max-h-[290px] overflow-y-auto rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-[#0F1216]">
+                    <div className="mb-2 text-xs font-medium text-zinc-400 dark:text-zinc-500">
                       Xem trước mô tả sản phẩm
                     </div>
                     {productForm.description.trim() ? (
                       <MarkdownRenderer content={productForm.description} />
                     ) : (
-                      <p className="text-xs text-zinc-400">
+                      <p className="text-xs text-zinc-400 dark:text-zinc-500">
                         Nhập mô tả Markdown hoặc chèn sơ đồ Mermaid để xem trước tại đây.
                       </p>
                     )}
                   </div>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Công nghệ (ngăn cách dấu phẩy)
                   </label>
                   <input
                     type="text"
                     value={productStackText}
                     onChange={(e) => setProductStackText(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Tác giả (Author)
                   </label>
                   <input
@@ -1701,11 +1908,11 @@ export function AdminDashboardView({
                       })
                     }
                     placeholder={defaultAuthorName}
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Link GitHub Repo
                   </label>
                   <input
@@ -1717,11 +1924,11 @@ export function AdminDashboardView({
                         repoUrl: e.target.value,
                       })
                     }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Năm phát hành
                   </label>
                   <input
@@ -1730,18 +1937,52 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setProductForm({ ...productForm, year: e.target.value })
                     }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
                 </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                    Trạng thái hiển thị
+                  </label>
+                  <select
+                    value={productForm.published === false ? 'draft' : 'published'}
+                    onChange={(e) =>
+                      setProductForm({
+                        ...productForm,
+                        published: e.target.value === 'published',
+                      })
+                    }
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
+                  >
+                    <option value="published">Công khai trên trang</option>
+                    <option value="draft">Lưu bản nháp (ẩn)</option>
+                  </select>
+                </div>
+                <div className="flex items-end pb-2">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 cursor-pointer select-none dark:text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(productForm.showOnOverview)}
+                      onChange={(e) =>
+                        setProductForm({
+                          ...productForm,
+                          showOnOverview: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 rounded border-zinc-300 text-[#2563EB] focus:ring-[#2563EB] dark:border-zinc-600 dark:bg-[#1B1F24]"
+                    />
+                    <span>Hiển thị sản phẩm này ở trang Tổng quan</span>
+                  </label>
+                </div>
                 <div className="md:col-span-2">
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Điểm nổi bật (mỗi dòng 1 ý)
                   </label>
                   <textarea
                     rows={3}
                     value={productHighlightsText}
                     onChange={(e) => setProductHighlightsText(e.target.value)}
-                    className="w-full rounded-lg border border-zinc-200 p-3 text-sm"
+                    className="w-full rounded-lg border border-zinc-200 bg-white p-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
                 </div>
               </div>
@@ -1766,7 +2007,7 @@ export function AdminDashboardView({
           {!photoForm ? (
             <>
               <div className="flex items-center justify-between">
-                <p className="text-sm text-zinc-600">
+                <p className="text-sm text-zinc-600 dark:text-zinc-400">
                   Quản lý danh sách ảnh điện thoại và thông số EXIF đi kèm.
                 </p>
                 <button
@@ -1779,87 +2020,128 @@ export function AdminDashboardView({
                 </button>
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {photos.map((ph) => (
-                  <div
-                    key={ph.id}
-                    className="flex items-center justify-between gap-4 rounded-2xl border border-zinc-200 bg-white p-4"
-                  >
-                    <div className="flex items-center gap-4 min-w-0">
-                      <img
-                        src={resolveAssetUrl(ph.imageUrl)}
-                        alt={ph.title}
-                        referrerPolicy="no-referrer"
-                        className="h-16 w-16 rounded-lg object-cover shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <h3 className="font-display text-base font-semibold text-[#111315] truncate">
-                          {ph.title}
-                        </h3>
-                        <p className="text-xs text-zinc-500">
-                          Author: {ph.authorName?.trim() || profile.ownerName}
-                        </p>
-                        <p className="text-xs text-zinc-500 font-mono">
-                          {ph.focalLength} · {ph.aperture} · {ph.iso}
-                        </p>
+                {photos.map((ph) => {
+                  const overviewState = getOverviewDisplayState(ph, photos, 3);
+                  return (
+                    <div
+                      key={ph.id}
+                      className="flex flex-col justify-between gap-4 rounded-2xl border border-zinc-200 bg-white p-4 sm:flex-row sm:items-center dark:border-zinc-800 dark:bg-[#14171B]"
+                    >
+                      <div className="flex items-center gap-4 min-w-0">
+                        <img
+                          src={resolveAssetUrl(ph.imageUrl)}
+                          alt={ph.title}
+                          referrerPolicy="no-referrer"
+                          className="h-16 w-16 rounded-lg object-cover shrink-0 bg-zinc-200 dark:bg-zinc-800"
+                        />
+                        <div className="min-w-0">
+                          <h3 className="font-display text-base font-semibold text-[#111315] truncate dark:text-zinc-100">
+                            {ph.title}
+                          </h3>
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                            Author: {ph.authorName?.trim() || profile.ownerName} ·{' '}
+                            <span
+                              className={
+                                overviewState.visible
+                                  ? 'font-medium text-emerald-700 dark:text-emerald-400'
+                                  : 'text-zinc-400 dark:text-zinc-500'
+                              }
+                            >
+                              {overviewState.visible
+                                ? 'Hiện ở Tổng quan'
+                                : 'Ẩn khỏi Tổng quan'}
+                            </span>
+                          </p>
+                          <p className="text-xs text-zinc-500 font-mono dark:text-zinc-400">
+                            {ph.focalLength} · {ph.aperture} · {ph.iso}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            handleToggleOverviewVisibility(
+                              'photo',
+                              ph,
+                              photos,
+                              3,
+                              ph.title,
+                            )
+                          }
+                          className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                            overviewState.visible
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70'
+                              : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50 hover:text-[#111315] dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-[#1B1F24] dark:hover:text-zinc-100'
+                          }`}
+                        >
+                          {overviewState.visible ? (
+                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : (
+                            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          <span>{overviewState.visible ? 'Tổng quan' : 'Ẩn'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsNewPhoto(false);
+                            setEditingPhotoId(ph.id);
+                            setPhotoForm({
+                              ...ph,
+                              published: ph.published !== false,
+                              showOnOverview: overviewState.visible,
+                              authorName: ph.authorName || profile.ownerName,
+                            });
+                          }}
+                          className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-[#111315] cursor-pointer hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-[#1B1F24]"
+                        >
+                          Sửa
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            setBusy(true);
+                            await removePhoto(ph.id, {
+                              actorName: defaultAuthorName,
+                              itemTitle: ph.title,
+                            });
+                            await refreshSiteAndTimeline();
+                            setBusy(false);
+                            notifySuccess('Đã xoá ảnh.');
+                          }}
+                          className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 cursor-pointer hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
+                        >
+                          Xoá
+                        </button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsNewPhoto(false);
-                          setEditingPhotoId(ph.id);
-                          setPhotoForm({
-                            ...ph,
-                            authorName: ph.authorName || profile.ownerName,
-                          });
-                        }}
-                        className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium cursor-pointer hover:bg-zinc-50"
-                      >
-                        Sửa
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={async () => {
-                          setBusy(true);
-                          await removePhoto(ph.id, {
-                            actorName: defaultAuthorName,
-                            itemTitle: ph.title,
-                          });
-                          await refreshSiteAndTimeline();
-                          setBusy(false);
-                          notifySuccess('Đã xoá ảnh.');
-                        }}
-                        className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 cursor-pointer hover:bg-red-50"
-                      >
-                        Xoá
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </>
           ) : (
             <form
               onSubmit={handleSavePhoto}
-              className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6"
+              className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#14171B]"
             >
-              <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
-                <h2 className="font-display text-xl font-bold text-[#111315]">
+              <div className="flex items-center justify-between border-b border-zinc-100 pb-3 dark:border-zinc-800">
+                <h2 className="font-display text-xl font-bold text-[#111315] dark:text-zinc-100">
                   {editingPhotoId === 'new' ? 'Thêm ảnh điện thoại' : 'Chỉnh sửa ảnh'}
                 </h2>
                 <button
                   type="button"
                   onClick={() => setPhotoForm(null)}
-                  className="text-sm text-zinc-500 cursor-pointer"
+                  className="text-sm text-zinc-500 cursor-pointer hover:text-[#111315] dark:text-zinc-400 dark:hover:text-zinc-100"
                 >
                   Huỷ
                 </button>
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Tiêu đề ảnh
                   </label>
                   <input
@@ -1868,11 +2150,11 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setPhotoForm({ ...photoForm, title: e.target.value })
                     }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Tác giả / Người chụp (Author)
                   </label>
                   <input
@@ -1882,11 +2164,11 @@ export function AdminDashboardView({
                       setPhotoForm({ ...photoForm, authorName: e.target.value })
                     }
                     placeholder={defaultAuthorName}
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Địa điểm
                   </label>
                   <input
@@ -1895,11 +2177,11 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setPhotoForm({ ...photoForm, location: e.target.value })
                     }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div className="md:col-span-3 space-y-2">
-                  <label className="block text-xs font-medium text-zinc-600">
+                  <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Đường dẫn ảnh (URL trực tiếp hoặc link chia sẻ Google Photos)
                   </label>
                   <div className="flex flex-col gap-2 sm:flex-row">
@@ -1911,14 +2193,14 @@ export function AdminDashboardView({
                         setPhotoForm({ ...photoForm, imageUrl: e.target.value });
                       }}
                       placeholder="https://photos.app.goo.gl/... hoặc https://lh3.googleusercontent.com/..."
-                      className="h-10 flex-1 rounded-lg border border-zinc-200 px-3 text-sm font-mono focus:border-[#2563EB] focus:outline-none"
+                      className="h-10 flex-1 rounded-lg border border-zinc-200 bg-white px-3 text-sm font-mono text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
                     />
                     {isGooglePhotosShareUrl(photoForm.imageUrl) && (
                       <button
                         type="button"
                         disabled={resolvingPhoto}
                         onClick={handleResolveGooglePhoto}
-                        className="min-h-[40px] rounded-lg border border-[#2563EB] bg-white px-4 py-2 text-xs font-semibold text-[#2563EB] whitespace-nowrap shrink-0 cursor-pointer hover:bg-blue-50 disabled:opacity-50"
+                        className="min-h-[40px] rounded-lg border border-[#2563EB] bg-white px-4 py-2 text-xs font-semibold text-[#2563EB] whitespace-nowrap shrink-0 cursor-pointer hover:bg-blue-50 disabled:opacity-50 dark:border-[#60A5FA] dark:bg-[#1B1F24] dark:text-[#60A5FA] dark:hover:bg-blue-950/40"
                       >
                         {resolvingPhoto
                           ? 'Đang lấy ảnh...'
@@ -1926,7 +2208,7 @@ export function AdminDashboardView({
                       </button>
                     )}
                   </div>
-                  <p className="text-xs text-zinc-500">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
                     Hỗ trợ dán trực tiếp link chia sẻ{' '}
                     <code className="font-mono text-[11px]">
                       photos.app.goo.gl/...
@@ -1934,27 +2216,27 @@ export function AdminDashboardView({
                     (hệ thống tự động trích xuất ảnh gốc khi bấm Lưu) hoặc link ảnh trực tiếp.
                   </p>
                   {photoResolveHint && (
-                    <p className="text-xs font-medium text-[#2563EB]">
+                    <p className="text-xs font-medium text-[#2563EB] dark:text-[#60A5FA]">
                       {photoResolveHint}
                     </p>
                   )}
                   {photoForm.imageUrl &&
                     !isGooglePhotosShareUrl(photoForm.imageUrl) && (
-                      <div className="mt-2 flex items-center gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-2.5">
+                      <div className="mt-2 flex items-center gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 dark:border-zinc-700 dark:bg-[#1B1F24]">
                         <img
                           src={resolveAssetUrl(photoForm.imageUrl)}
                           alt="Xem trước ảnh"
                           referrerPolicy="no-referrer"
-                          className="h-16 w-24 rounded-lg object-cover bg-zinc-200"
+                          className="h-16 w-24 rounded-lg object-cover bg-zinc-200 dark:bg-zinc-800"
                         />
-                        <span className="text-xs text-zinc-600">
+                        <span className="text-xs text-zinc-600 dark:text-zinc-300">
                           Ảnh xem trước sẵn sàng hiển thị.
                         </span>
                       </div>
                     )}
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Tiêu cự
                   </label>
                   <input
@@ -1966,11 +2248,11 @@ export function AdminDashboardView({
                         focalLength: e.target.value,
                       })
                     }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Khẩu độ
                   </label>
                   <input
@@ -1979,11 +2261,11 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setPhotoForm({ ...photoForm, aperture: e.target.value })
                     }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     ISO
                   </label>
                   <input
@@ -1992,11 +2274,11 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setPhotoForm({ ...photoForm, iso: e.target.value })
                     }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div className="md:col-span-3">
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Câu chuyện phía sau bức ảnh (không bắt buộc)
                   </label>
                   <textarea
@@ -2006,8 +2288,42 @@ export function AdminDashboardView({
                       setPhotoForm({ ...photoForm, story: e.target.value })
                     }
                     placeholder="Ghi chú bối cảnh chụp, ánh sáng hoặc cảm xúc của bức ảnh..."
-                    className="w-full rounded-lg border border-zinc-200 p-3 text-sm"
+                    className="w-full rounded-lg border border-zinc-200 bg-white p-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
                   />
+                </div>
+                <div className="md:col-span-1">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                    Trạng thái hiển thị
+                  </label>
+                  <select
+                    value={photoForm.published === false ? 'draft' : 'published'}
+                    onChange={(e) =>
+                      setPhotoForm({
+                        ...photoForm,
+                        published: e.target.value === 'published',
+                      })
+                    }
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
+                  >
+                    <option value="published">Công khai trên trang</option>
+                    <option value="draft">Lưu bản nháp (ẩn)</option>
+                  </select>
+                </div>
+                <div className="md:col-span-2 flex items-end pb-2">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 cursor-pointer select-none dark:text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(photoForm.showOnOverview)}
+                      onChange={(e) =>
+                        setPhotoForm({
+                          ...photoForm,
+                          showOnOverview: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 rounded border-zinc-300 text-[#2563EB] focus:ring-[#2563EB] dark:border-zinc-600 dark:bg-[#1B1F24]"
+                    />
+                    <span>Hiển thị ảnh này ở trang Tổng quan</span>
+                  </label>
                 </div>
               </div>
               <div className="flex justify-end">
@@ -2031,7 +2347,7 @@ export function AdminDashboardView({
           {!videoForm ? (
             <>
               <div className="flex items-center justify-between">
-                <p className="text-sm text-zinc-600">
+                <p className="text-sm text-zinc-600 dark:text-zinc-400">
                   Thêm video YouTube chỉ bằng cách dán đường dẫn video.
                 </p>
                 <button
@@ -2044,80 +2360,134 @@ export function AdminDashboardView({
                 </button>
               </div>
 
-              <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white">
-                {videos.map((vid) => (
-                  <div
-                    key={vid.id}
-                    className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center"
-                  >
-                    <div>
-                      <div className="text-xs text-zinc-500">
-                        {vid.category} · {vid.duration} · Author:{' '}
-                        {vid.authorName?.trim() || profile.ownerName} · ID:{' '}
-                        {vid.youtubeId}
+              <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-[#14171B]">
+                {videos.map((vid) => {
+                  const overviewState = getOverviewDisplayState(vid, videos, 1);
+                  return (
+                    <div
+                      key={vid.id}
+                      className="flex flex-col justify-between gap-4 p-5 lg:flex-row lg:items-center"
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                          <span>{vid.category}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums">{vid.duration}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            Author: {vid.authorName?.trim() || profile.ownerName}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>ID: {vid.youtubeId}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {vid.published === false ? 'Bản nháp' : 'Công khai'}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={
+                              overviewState.visible
+                                ? 'font-medium text-emerald-700 dark:text-emerald-400'
+                                : 'text-zinc-400 dark:text-zinc-500'
+                            }
+                          >
+                            {overviewState.visible
+                              ? 'Hiện ở Tổng quan'
+                              : 'Ẩn khỏi Tổng quan'}
+                          </span>
+                        </div>
+                        <h3 className="mt-1 font-display text-base font-semibold text-[#111315] dark:text-zinc-100">
+                          {vid.title}
+                        </h3>
                       </div>
-                      <h3 className="mt-1 font-display text-base font-semibold text-[#111315]">
-                        {vid.title}
-                      </h3>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            handleToggleOverviewVisibility(
+                              'video',
+                              vid,
+                              videos,
+                              1,
+                              vid.title,
+                            )
+                          }
+                          className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                            overviewState.visible
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70'
+                              : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50 hover:text-[#111315] dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-[#1B1F24] dark:hover:text-zinc-100'
+                          }`}
+                        >
+                          {overviewState.visible ? (
+                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : (
+                            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          <span>
+                            {overviewState.visible ? 'Tổng quan: Bật' : 'Tổng quan: Tắt'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsNewVideo(false);
+                            setEditingVideoId(vid.id);
+                            setVideoUrlInput(vid.youtubeId);
+                            setVideoForm({
+                              ...vid,
+                              published: vid.published !== false,
+                              showOnOverview: overviewState.visible,
+                              authorName: vid.authorName || profile.ownerName,
+                            });
+                          }}
+                          className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-[#111315] cursor-pointer hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-[#1B1F24]"
+                        >
+                          Sửa
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            setBusy(true);
+                            await removeVideo(vid.id, {
+                              actorName: defaultAuthorName,
+                              itemTitle: vid.title,
+                            });
+                            await refreshSiteAndTimeline();
+                            setBusy(false);
+                            notifySuccess('Đã xoá video.');
+                          }}
+                          className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 cursor-pointer hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
+                        >
+                          Xoá
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsNewVideo(false);
-                          setEditingVideoId(vid.id);
-                          setVideoUrlInput(vid.youtubeId);
-                          setVideoForm({
-                            ...vid,
-                            authorName: vid.authorName || profile.ownerName,
-                          });
-                        }}
-                        className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium cursor-pointer hover:bg-zinc-50"
-                      >
-                        Sửa
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={async () => {
-                          setBusy(true);
-                          await removeVideo(vid.id, {
-                            actorName: defaultAuthorName,
-                            itemTitle: vid.title,
-                          });
-                          await refreshSiteAndTimeline();
-                          setBusy(false);
-                          notifySuccess('Đã xoá video.');
-                        }}
-                        className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 cursor-pointer hover:bg-red-50"
-                      >
-                        Xoá
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </>
           ) : (
             <form
               onSubmit={handleSaveVideo}
-              className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6"
+              className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#14171B]"
             >
-              <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
-                <h2 className="font-display text-xl font-bold text-[#111315]">
+              <div className="flex items-center justify-between border-b border-zinc-100 pb-3 dark:border-zinc-800">
+                <h2 className="font-display text-xl font-bold text-[#111315] dark:text-zinc-100">
                   {editingVideoId === 'new' ? 'Thêm video YouTube' : 'Sửa video'}
                 </h2>
                 <button
                   type="button"
                   onClick={() => setVideoForm(null)}
-                  className="text-sm text-zinc-500 cursor-pointer"
+                  className="text-sm text-zinc-500 cursor-pointer hover:text-[#111315] dark:text-zinc-400 dark:hover:text-zinc-100"
                 >
                   Huỷ
                 </button>
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Link hoặc ID YouTube
                   </label>
                   <input
@@ -2125,11 +2495,11 @@ export function AdminDashboardView({
                     value={videoUrlInput}
                     onChange={(e) => setVideoUrlInput(e.target.value)}
                     placeholder="https://www.youtube.com/watch?v=..."
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Chuyên mục
                   </label>
                   <input
@@ -2138,11 +2508,11 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setVideoForm({ ...videoForm, category: e.target.value })
                     }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Tiêu đề video
                   </label>
                   <input
@@ -2151,11 +2521,11 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setVideoForm({ ...videoForm, title: e.target.value })
                     }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Tác giả / Người đăng (Author)
                   </label>
                   <input
@@ -2165,11 +2535,11 @@ export function AdminDashboardView({
                       setVideoForm({ ...videoForm, authorName: e.target.value })
                     }
                     placeholder={defaultAuthorName}
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
                   />
                 </div>
                 <div className="md:col-span-2">
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     Mô tả ngắn
                   </label>
                   <textarea
@@ -2181,8 +2551,42 @@ export function AdminDashboardView({
                         description: e.target.value,
                       })
                     }
-                    className="w-full rounded-lg border border-zinc-200 p-3 text-sm"
+                    className="w-full rounded-lg border border-zinc-200 bg-white p-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                    Trạng thái hiển thị
+                  </label>
+                  <select
+                    value={videoForm.published === false ? 'draft' : 'published'}
+                    onChange={(e) =>
+                      setVideoForm({
+                        ...videoForm,
+                        published: e.target.value === 'published',
+                      })
+                    }
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
+                  >
+                    <option value="published">Công khai trên trang</option>
+                    <option value="draft">Lưu bản nháp (ẩn)</option>
+                  </select>
+                </div>
+                <div className="flex items-end pb-2">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 cursor-pointer select-none dark:text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(videoForm.showOnOverview)}
+                      onChange={(e) =>
+                        setVideoForm({
+                          ...videoForm,
+                          showOnOverview: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 rounded border-zinc-300 text-[#2563EB] focus:ring-[#2563EB] dark:border-zinc-600 dark:bg-[#1B1F24]"
+                    />
+                    <span>Hiển thị video này ở trang Tổng quan</span>
+                  </label>
                 </div>
               </div>
               <div className="flex justify-end">
@@ -2205,13 +2609,13 @@ export function AdminDashboardView({
         <div className="space-y-6">
           <form
             onSubmit={handleInviteCollaborator}
-            className="space-y-5 rounded-2xl border border-zinc-200 bg-white p-6"
+            className="space-y-5 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#14171B]"
           >
-            <div className="space-y-1 border-b border-zinc-100 pb-4">
-              <h2 className="font-display text-xl font-bold text-[#111315]">
+            <div className="space-y-1 border-b border-zinc-100 pb-4 dark:border-zinc-800">
+              <h2 className="font-display text-xl font-bold text-[#111315] dark:text-zinc-100">
                 Mời cộng tác viên qua Email Google
               </h2>
-              <p className="text-sm text-zinc-600">
+              <p className="text-sm text-zinc-600 dark:text-zinc-400">
                 Khi bạn thêm email vào danh sách, người được mời chỉ cần truy cập trang Quản trị CMS và đăng nhập bằng đúng tài khoản Google đó để viết bài Markdown, thêm sản phẩm, ảnh hoặc video dưới tên Author của riêng họ.
               </p>
             </div>
@@ -2220,7 +2624,7 @@ export function AdminDashboardView({
               <div className="md:col-span-5">
                 <label
                   htmlFor="collab-email"
-                  className="mb-1 block text-xs font-medium text-zinc-600"
+                  className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
                 >
                   Email Google của cộng tác viên
                 </label>
@@ -2231,14 +2635,14 @@ export function AdminDashboardView({
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
                   placeholder="cong-tac-vien@gmail.com"
-                  className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                  className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
                 />
               </div>
 
               <div className="md:col-span-4">
                 <label
                   htmlFor="collab-name"
-                  className="mb-1 block text-xs font-medium text-zinc-600"
+                  className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
                 >
                   Tên hiển thị (Author mặc định)
                 </label>
@@ -2248,14 +2652,14 @@ export function AdminDashboardView({
                   value={inviteDisplayName}
                   onChange={(e) => setInviteDisplayName(e.target.value)}
                   placeholder="Ví dụ: Minh Nguyễn"
-                  className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                  className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
                 />
               </div>
 
               <div className="md:col-span-3">
                 <label
                   htmlFor="collab-role"
-                  className="mb-1 block text-xs font-medium text-zinc-600"
+                  className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
                 >
                   Vai trò phân quyền
                 </label>
@@ -2265,7 +2669,7 @@ export function AdminDashboardView({
                   onChange={(e) =>
                     setInviteRole(e.target.value as CollaboratorRole)
                   }
-                  className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                  className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                 >
                   <option value="editor">Biên tập viên (Nội dung)</option>
                   <option value="admin">Đồng quản trị (Cả Trang chủ)</option>
@@ -2273,8 +2677,8 @@ export function AdminDashboardView({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-4">
-              <span className="text-xs text-zinc-500">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-4 dark:border-zinc-800">
+              <span className="text-xs text-zinc-500 dark:text-zinc-400">
                 Biên tập viên chỉ chỉnh sửa Bài viết, Sản phẩm, Ảnh & Video; không thể thay đổi thông tin chủ sở hữu hoặc mời thêm người khác.
               </span>
               <button
@@ -2290,20 +2694,20 @@ export function AdminDashboardView({
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-semibold text-[#111315]">
+              <h3 className="font-display text-lg font-semibold text-[#111315] dark:text-zinc-100">
                 Danh sách cộng tác viên ({collaborators.length})
               </h3>
               {loadingCollaborators && (
-                <span className="text-xs text-zinc-500">Đang tải...</span>
+                <span className="text-xs text-zinc-500 dark:text-zinc-400">Đang tải...</span>
               )}
             </div>
 
             {collaborators.length === 0 ? (
-              <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-sm text-zinc-500">
+              <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:bg-[#14171B] dark:text-zinc-400">
                 Chưa có cộng tác viên nào được mời. Nhập email Google phía trên để bắt đầu cộng tác.
               </div>
             ) : (
-              <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white">
+              <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-[#14171B]">
                 {collaborators.map((collab) => {
                   const adminUrl =
                     typeof window !== 'undefined'
@@ -2334,13 +2738,13 @@ export function AdminDashboardView({
                         <div className="flex flex-wrap items-center gap-2 text-xs">
                           <span
                             className={`font-semibold ${
-                              isActive ? 'text-emerald-700' : 'text-amber-700'
+                              isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'
                             }`}
                           >
                             {isActive ? 'Đang hoạt động' : 'Đã tạm khoá'}
                           </span>
                           <span aria-hidden="true">·</span>
-                          <span className="text-zinc-500">
+                          <span className="text-zinc-500 dark:text-zinc-400">
                             {collab.role === 'admin'
                               ? 'Đồng quản trị'
                               : 'Biên tập viên'}
@@ -2348,16 +2752,16 @@ export function AdminDashboardView({
                           {collab.createdAt && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="text-zinc-500">
+                              <span className="text-zinc-500 dark:text-zinc-400">
                                 Mời ngày {collab.createdAt}
                               </span>
                             </>
                           )}
                         </div>
-                        <div className="font-display text-base font-semibold text-[#111315] truncate">
+                        <div className="font-display text-base font-semibold text-[#111315] truncate dark:text-zinc-100">
                           {collab.displayName || collab.email.split('@')[0]}
                         </div>
-                        <div className="font-mono text-xs text-zinc-600 truncate">
+                        <div className="font-mono text-xs text-zinc-600 truncate dark:text-zinc-400">
                           {collab.email}
                         </div>
                       </div>
@@ -2372,7 +2776,7 @@ export function AdminDashboardView({
                               role: e.target.value as CollaboratorRole,
                             })
                           }
-                          className="h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-[#111315] focus:border-[#2563EB] focus:outline-none"
+                          className="h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                         >
                           <option value="editor">Biên tập viên</option>
                           <option value="admin">Đồng quản trị</option>
@@ -2381,12 +2785,12 @@ export function AdminDashboardView({
                         <button
                           type="button"
                           onClick={() => handleCopyInviteLink(collab.email)}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap cursor-pointer hover:bg-zinc-50"
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap cursor-pointer hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-[#1B1F24]"
                         >
                           {copiedInviteEmail === collab.email ? (
                             <>
                               <Check
-                                className="h-3.5 w-3.5 text-[#2563EB]"
+                                className="h-3.5 w-3.5 text-[#2563EB] dark:text-[#60A5FA]"
                                 aria-hidden="true"
                               />
                               <span>Đã chép link</span>
@@ -2401,7 +2805,7 @@ export function AdminDashboardView({
 
                         <a
                           href={`mailto:${collab.email}?subject=${mailSubject}&body=${mailBody}`}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-[#2563EB] whitespace-nowrap hover:bg-blue-50"
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-[#2563EB] whitespace-nowrap hover:bg-blue-50 dark:border-zinc-700 dark:text-[#60A5FA] dark:hover:bg-blue-950/40"
                         >
                           <Mail className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Gửi email mời</span>
@@ -2415,7 +2819,7 @@ export function AdminDashboardView({
                               status: isActive ? 'revoked' : 'active',
                             })
                           }
-                          className="inline-flex min-h-[36px] items-center rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap cursor-pointer hover:bg-zinc-50 disabled:opacity-50"
+                          className="inline-flex min-h-[36px] items-center rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap cursor-pointer hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-[#1B1F24]"
                         >
                           {isActive ? 'Tạm khoá' : 'Kích hoạt lại'}
                         </button>
@@ -2424,7 +2828,7 @@ export function AdminDashboardView({
                           type="button"
                           disabled={busy}
                           onClick={() => handleRemoveCollaborator(collab.email)}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 whitespace-nowrap cursor-pointer hover:bg-red-50 disabled:opacity-50"
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 whitespace-nowrap cursor-pointer hover:bg-red-50 disabled:opacity-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Xoá</span>
@@ -2442,15 +2846,15 @@ export function AdminDashboardView({
       {activeTab === 'timeline' && (
         <div className="space-y-6">
           {/* Header & Actions */}
-          <div className="flex flex-col justify-between gap-4 rounded-2xl border border-zinc-200 bg-white p-6 sm:flex-row sm:items-center">
+          <div className="flex flex-col justify-between gap-4 rounded-2xl border border-zinc-200 bg-white p-6 sm:flex-row sm:items-center dark:border-zinc-800 dark:bg-[#14171B]">
             <div className="space-y-1">
-              <div className="flex items-center gap-2 text-[#111315]">
-                <History className="h-5 w-5 text-[#2563EB]" aria-hidden="true" />
+              <div className="flex items-center gap-2 text-[#111315] dark:text-zinc-100">
+                <History className="h-5 w-5 text-[#2563EB] dark:text-[#60A5FA]" aria-hidden="true" />
                 <h2 className="font-display text-xl font-bold">
                   Timeline lịch sử & thay đổi trang web
                 </h2>
               </div>
-              <p className="text-sm text-zinc-600">
+              <p className="text-sm text-zinc-600 dark:text-zinc-400">
                 Mọi thao tác thêm mới, chỉnh sửa chi tiết, xoá hoặc xuất bản (Publish) nội dung lên Firestore đều được tự động lưu mốc thời gian và nội dung thay đổi tại đây.
               </p>
             </div>
@@ -2460,7 +2864,7 @@ export function AdminDashboardView({
                 type="button"
                 disabled={loadingTimeline || busy}
                 onClick={() => loadTimelineLogs()}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs sm:text-sm font-medium text-[#111315] whitespace-nowrap shrink-0 cursor-pointer hover:bg-zinc-50 disabled:opacity-50"
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs sm:text-sm font-medium text-[#111315] whitespace-nowrap shrink-0 cursor-pointer hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-200 dark:hover:bg-zinc-800"
               >
                 <RefreshCw
                   className={`h-4 w-4 ${loadingTimeline ? 'animate-spin' : ''}`}
@@ -2486,13 +2890,13 @@ export function AdminDashboardView({
           {showNoteForm && (
             <form
               onSubmit={handleRecordTimelineNote}
-              className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6"
+              className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#14171B]"
             >
-              <div className="border-b border-zinc-100 pb-3">
-                <h3 className="font-display text-lg font-bold text-[#111315]">
+              <div className="border-b border-zinc-100 pb-3 dark:border-zinc-800">
+                <h3 className="font-display text-lg font-bold text-[#111315] dark:text-zinc-100">
                   Ghi nhận mốc Publish hoặc thay đổi thủ công
                 </h3>
-                <p className="mt-0.5 text-xs text-zinc-500">
+                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
                   Dùng khi bạn muốn lưu thêm nhật ký phát hành giao diện, sửa cấu hình hệ thống hoặc ghi chú vận hành trang.
                 </p>
               </div>
@@ -2501,7 +2905,7 @@ export function AdminDashboardView({
                 <div className="md:col-span-6">
                   <label
                     htmlFor="timeline-note-title"
-                    className="mb-1 block text-xs font-medium text-zinc-600"
+                    className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
                   >
                     Tiêu đề thay đổi / phiên bản
                   </label>
@@ -2512,14 +2916,14 @@ export function AdminDashboardView({
                     value={noteTitle}
                     onChange={(e) => setNoteTitle(e.target.value)}
                     placeholder="Ví dụ: Publish giao diện mới & cập nhật mục Blog"
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
                   />
                 </div>
 
                 <div className="md:col-span-3">
                   <label
                     htmlFor="timeline-note-category"
-                    className="mb-1 block text-xs font-medium text-zinc-600"
+                    className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
                   >
                     Phạm vi
                   </label>
@@ -2529,7 +2933,7 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setNoteCategory(e.target.value as TimelineEntityType)
                     }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   >
                     <option value="site">Hệ thống trang</option>
                     <option value="profile">Trang chủ & MXH</option>
@@ -2543,7 +2947,7 @@ export function AdminDashboardView({
                 <div className="md:col-span-3">
                   <label
                     htmlFor="timeline-note-published"
-                    className="mb-1 block text-xs font-medium text-zinc-600"
+                    className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
                   >
                     Loại ghi nhận
                   </label>
@@ -2553,7 +2957,7 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setNotePublished(e.target.value === 'publish')
                     }
-                    className="h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
                   >
                     <option value="publish">Đã Publish công khai</option>
                     <option value="note">Ghi chú nội bộ</option>
@@ -2563,7 +2967,7 @@ export function AdminDashboardView({
                 <div className="md:col-span-12">
                   <label
                     htmlFor="timeline-note-summary"
-                    className="mb-1 block text-xs font-medium text-zinc-600"
+                    className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
                   >
                     Chi tiết những thay đổi
                   </label>
@@ -2573,16 +2977,16 @@ export function AdminDashboardView({
                     value={noteSummary}
                     onChange={(e) => setNoteSummary(e.target.value)}
                     placeholder="Mô tả những hạng mục vừa được thay đổi hoặc xuất bản..."
-                    className="w-full rounded-lg border border-zinc-200 p-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                    className="w-full rounded-lg border border-zinc-200 bg-white p-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
                   />
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2.5 border-t border-zinc-100 pt-3">
+              <div className="flex justify-end gap-2.5 border-t border-zinc-100 pt-3 dark:border-zinc-800">
                 <button
                   type="button"
                   onClick={() => setShowNoteForm(false)}
-                  className="min-h-[38px] rounded-lg border border-zinc-200 px-4 py-1.5 text-sm font-medium text-zinc-700 cursor-pointer hover:bg-zinc-50"
+                  className="min-h-[38px] rounded-lg border border-zinc-200 px-4 py-1.5 text-sm font-medium text-zinc-700 cursor-pointer hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-[#1B1F24]"
                 >
                   Huỷ
                 </button>
@@ -2603,7 +3007,7 @@ export function AdminDashboardView({
             <div
               role="tablist"
               aria-label="Lọc lịch sử Timeline"
-              className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-zinc-200/70 p-1"
+              className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-zinc-200/70 p-1 dark:border dark:border-zinc-800 dark:bg-[#14171B]"
             >
               {(
                 [
@@ -2629,8 +3033,8 @@ export function AdminDashboardView({
                     onClick={() => setTimelineFilter(filterItem.id)}
                     className={`min-h-[34px] rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                       isSelected
-                        ? 'bg-white text-[#111315] shadow-xs'
-                        : 'text-zinc-600 hover:text-[#111315]'
+                        ? 'bg-white text-[#111315] shadow-xs dark:bg-[#242931] dark:text-zinc-100'
+                        : 'text-zinc-600 hover:text-[#111315] dark:text-zinc-400 dark:hover:text-zinc-100'
                     }`}
                   >
                     {filterItem.label}
@@ -2649,25 +3053,25 @@ export function AdminDashboardView({
                 value={timelineQuery}
                 onChange={(e) => setTimelineQuery(e.target.value)}
                 placeholder="Tìm tiêu đề, thay đổi, tác giả..."
-                className="h-10 w-full rounded-lg border border-zinc-200 bg-white pl-9 pr-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                className="h-10 w-full rounded-lg border border-zinc-200 bg-white pl-9 pr-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-800 dark:bg-[#14171B] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
               />
             </div>
           </div>
 
           {/* Timeline Entries */}
           {loadingTimeline && timelineLogs.length === 0 ? (
-            <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white">
+            <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-[#14171B]">
               {[0, 1, 2, 3].map((idx) => (
                 <div key={idx} className="space-y-2.5 p-5 animate-pulse">
-                  <div className="h-3.5 w-64 rounded bg-zinc-200" />
-                  <div className="h-5 w-1/2 rounded bg-zinc-200" />
-                  <div className="h-4 w-4/5 rounded bg-zinc-100" />
+                  <div className="h-3.5 w-64 rounded bg-zinc-200 dark:bg-zinc-800" />
+                  <div className="h-5 w-1/2 rounded bg-zinc-200 dark:bg-zinc-800" />
+                  <div className="h-4 w-4/5 rounded bg-zinc-100 dark:bg-zinc-800/70" />
                 </div>
               ))}
             </div>
           ) : filteredTimelineLogs.length === 0 ? (
-            <div className="rounded-2xl border border-zinc-200 bg-white p-10 text-center">
-              <p className="text-sm text-zinc-600">
+            <div className="rounded-2xl border border-zinc-200 bg-white p-10 text-center dark:border-zinc-800 dark:bg-[#14171B]">
+              <p className="text-sm text-zinc-600 dark:text-zinc-400">
                 {timelineLogs.length === 0
                   ? 'Chưa có mốc lịch sử nào được ghi lại. Hãy chỉnh sửa hoặc Publish một bài viết, sản phẩm hay bấm "Ghi mốc thay đổi" để bắt đầu.'
                   : 'Không có mốc thay đổi nào khớp với bộ lọc hoặc từ khoá tìm kiếm.'}
@@ -2679,28 +3083,28 @@ export function AdminDashboardView({
                     setTimelineFilter('all');
                     setTimelineQuery('');
                   }}
-                  className="mt-4 inline-flex min-h-[36px] items-center rounded-lg border border-zinc-200 px-3.5 py-1.5 text-xs font-medium text-[#111315] cursor-pointer hover:bg-zinc-50"
+                  className="mt-4 inline-flex min-h-[36px] items-center rounded-lg border border-zinc-200 px-3.5 py-1.5 text-xs font-medium text-[#111315] cursor-pointer hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-[#1B1F24]"
                 >
                   Xoá bộ lọc
                 </button>
               )}
             </div>
           ) : (
-            <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white">
+            <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-[#14171B]">
               {filteredTimelineLogs.map((entry) => {
                 const actionMeta: Record<
                   TimelineAction,
                   { label: string; colorClass: string }
                 > = {
-                  publish: { label: 'Xuất bản', colorClass: 'text-[#2563EB]' },
+                  publish: { label: 'Xuất bản', colorClass: 'text-[#2563EB] dark:text-[#60A5FA]' },
                   create: {
                     label: 'Tạo mới',
-                    colorClass: 'text-emerald-700',
+                    colorClass: 'text-emerald-700 dark:text-emerald-400',
                   },
-                  update: { label: 'Cập nhật', colorClass: 'text-zinc-800' },
-                  delete: { label: 'Xoá', colorClass: 'text-red-600' },
-                  sync: { label: 'Đồng bộ mẫu', colorClass: 'text-[#2563EB]' },
-                  note: { label: 'Ghi chú', colorClass: 'text-zinc-700' },
+                  update: { label: 'Cập nhật', colorClass: 'text-zinc-800 dark:text-zinc-200' },
+                  delete: { label: 'Xoá', colorClass: 'text-red-600 dark:text-red-400' },
+                  sync: { label: 'Đồng bộ mẫu', colorClass: 'text-[#2563EB] dark:text-[#60A5FA]' },
+                  note: { label: 'Ghi chú', colorClass: 'text-zinc-700 dark:text-zinc-300' },
                 };
                 const entityLabelMap: Record<TimelineEntityType, string> = {
                   post: 'Bài viết',
@@ -2721,10 +3125,10 @@ export function AdminDashboardView({
                     className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-start"
                   >
                     <div className="space-y-1.5 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
                         <time
                           dateTime={new Date(entry.createdAtMs).toISOString()}
-                          className="font-mono tabular-nums text-zinc-600"
+                          className="font-mono tabular-nums text-zinc-600 dark:text-zinc-300"
                         >
                           {entry.createdAtFormatted}
                         </time>
@@ -2733,33 +3137,33 @@ export function AdminDashboardView({
                           {meta.label}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span className="font-medium text-zinc-700">
+                        <span className="font-medium text-zinc-700 dark:text-zinc-300">
                           {entityLabel}
                         </span>
                         {entry.published && entry.action !== 'publish' && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="font-medium text-[#2563EB]">
+                            <span className="font-medium text-[#2563EB] dark:text-[#60A5FA]">
                               Đã Publish
                             </span>
                           </>
                         )}
                         <span aria-hidden="true">·</span>
-                        <span className="text-zinc-600">
+                        <span className="text-zinc-600 dark:text-zinc-400">
                           Người thực hiện:{' '}
-                          <span className="font-medium text-[#111315]">
+                          <span className="font-medium text-[#111315] dark:text-zinc-200">
                             {entry.actorName}
                           </span>
                           {entry.actorEmail ? ` (${entry.actorEmail})` : ''}
                         </span>
                       </div>
 
-                      <h3 className="font-display text-base font-semibold text-[#111315]">
+                      <h3 className="font-display text-base font-semibold text-[#111315] dark:text-zinc-100">
                         {entry.entityTitle}
                       </h3>
 
                       {entry.summary && (
-                        <p className="text-sm leading-relaxed text-zinc-600">
+                        <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
                           {entry.summary}
                         </p>
                       )}
@@ -2771,7 +3175,7 @@ export function AdminDashboardView({
                           type="button"
                           disabled={busy}
                           onClick={() => handleDeleteTimelineLog(entry.id)}
-                          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 whitespace-nowrap shrink-0 cursor-pointer hover:bg-red-50 disabled:opacity-50"
+                          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 whitespace-nowrap shrink-0 cursor-pointer hover:bg-red-50 disabled:opacity-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Xoá</span>

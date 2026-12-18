@@ -66,6 +66,10 @@ service cloud.firestore {
       return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
     }
 
+    function isOptionalBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
     function isValidStringList(listVal, maxItems) {
       return listVal is list && listVal.size() <= maxItems && (listVal.size() == 0 || listVal[0] is string);
     }
@@ -104,7 +108,7 @@ service cloud.firestore {
       ]) && data.keys().hasOnly([
         'name', 'tagline', 'description', 'category', 'categoryLabel',
         'year', 'stack', 'imageUrl', 'visualType', 'repoUrl', 'demoUrl',
-        'highlights', 'published', 'authorId', 'authorName', 'createdAt', 'updatedAt'
+        'highlights', 'published', 'showOnOverview', 'authorId', 'authorName', 'createdAt', 'updatedAt'
       ]) &&
       isValidString(data.name, 1, 120) &&
       isValidString(data.tagline, 1, 280) &&
@@ -119,6 +123,7 @@ service cloud.firestore {
       isOptionalString(data, 'demoUrl', 300) &&
       isValidStringList(data.highlights, 8) &&
       data.published is bool &&
+      isOptionalBool(data, 'showOnOverview') &&
       isValidString(data.authorId, 1, 128) &&
       isOptionalString(data, 'authorName', 80) &&
       data.createdAt is timestamp &&
@@ -133,7 +138,7 @@ service cloud.firestore {
       ]) && data.keys().hasOnly([
         'slug', 'title', 'excerpt', 'category', 'categoryLabel',
         'publishedAt', 'readingTime', 'coverImage', 'youtubeId',
-        'tags', 'content', 'published', 'authorId', 'authorName', 'createdAt', 'updatedAt'
+        'tags', 'content', 'published', 'showOnOverview', 'authorId', 'authorName', 'createdAt', 'updatedAt'
       ]) &&
       isValidString(data.slug, 1, 160) &&
       data.slug.matches('^[a-z0-9-]+$') &&
@@ -148,6 +153,7 @@ service cloud.firestore {
       isValidStringList(data.tags, 10) &&
       isValidString(data.content, 1, 80000) &&
       data.published is bool &&
+      isOptionalBool(data, 'showOnOverview') &&
       isValidString(data.authorId, 1, 128) &&
       isOptionalString(data, 'authorName', 80) &&
       data.createdAt is timestamp &&
@@ -162,7 +168,7 @@ service cloud.firestore {
       ]) && data.keys().hasOnly([
         'title', 'location', 'capturedAt', 'device', 'focalLength',
         'aperture', 'shutter', 'iso', 'imageUrl', 'aspect', 'story',
-        'published', 'authorId', 'authorName', 'createdAt', 'updatedAt'
+        'published', 'showOnOverview', 'authorId', 'authorName', 'createdAt', 'updatedAt'
       ]) &&
       isValidString(data.title, 1, 160) &&
       isValidString(data.location, 1, 140) &&
@@ -176,6 +182,7 @@ service cloud.firestore {
       data.aspect in ['portrait', 'landscape'] &&
       isValidString(data.story, 0, 1200) &&
       data.published is bool &&
+      isOptionalBool(data, 'showOnOverview') &&
       isValidString(data.authorId, 1, 128) &&
       isOptionalString(data, 'authorName', 80) &&
       data.createdAt is timestamp &&
@@ -188,7 +195,7 @@ service cloud.firestore {
         'description', 'published', 'authorId', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
         'youtubeId', 'title', 'category', 'duration', 'publishedAt',
-        'description', 'published', 'authorId', 'authorName', 'createdAt', 'updatedAt'
+        'description', 'published', 'showOnOverview', 'authorId', 'authorName', 'createdAt', 'updatedAt'
       ]) &&
       isValidString(data.youtubeId, 11, 32) &&
       isValidString(data.title, 1, 200) &&
@@ -197,6 +204,7 @@ service cloud.firestore {
       isValidString(data.publishedAt, 1, 60) &&
       isValidString(data.description, 0, 1000) &&
       data.published is bool &&
+      isOptionalBool(data, 'showOnOverview') &&
       isValidString(data.authorId, 1, 128) &&
       isOptionalString(data, 'authorName', 80) &&
       data.createdAt is timestamp &&
@@ -270,7 +278,7 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'tagline', 'description', 'category', 'categoryLabel',
           'year', 'stack', 'imageUrl', 'visualType', 'repoUrl', 'demoUrl',
-          'highlights', 'published', 'authorName', 'updatedAt'
+          'highlights', 'published', 'showOnOverview', 'authorName', 'updatedAt'
         ]);
       allow delete: if canManageContent() && isValidId(productId);
     }
@@ -290,7 +298,7 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'slug', 'title', 'excerpt', 'category', 'categoryLabel',
           'publishedAt', 'readingTime', 'coverImage', 'youtubeId',
-          'tags', 'content', 'published', 'authorName', 'updatedAt'
+          'tags', 'content', 'published', 'showOnOverview', 'authorName', 'updatedAt'
         ]);
       allow delete: if canManageContent() && isValidId(postId);
     }
@@ -310,7 +318,7 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'location', 'capturedAt', 'device', 'focalLength',
           'aperture', 'shutter', 'iso', 'imageUrl', 'aspect', 'story',
-          'published', 'authorName', 'updatedAt'
+          'published', 'showOnOverview', 'authorName', 'updatedAt'
         ]);
       allow delete: if canManageContent() && isValidId(photoId);
     }
@@ -329,7 +337,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'youtubeId', 'title', 'category', 'duration', 'publishedAt',
-          'description', 'published', 'authorName', 'updatedAt'
+          'description', 'published', 'showOnOverview', 'authorName', 'updatedAt'
         ]);
       allow delete: if canManageContent() && isValidId(videoId);
     }

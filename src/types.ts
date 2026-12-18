@@ -37,6 +37,7 @@ export interface ProductItem {
   demoUrl?: string;
   highlights: string[];
   published?: boolean;
+  showOnOverview?: boolean;
   authorId?: string;
   authorName?: string;
 }
@@ -57,6 +58,7 @@ export interface BlogPost {
   tags: string[];
   content: string;
   published?: boolean;
+  showOnOverview?: boolean;
   authorId?: string;
   authorName?: string;
   isUserCreated?: boolean;
@@ -76,6 +78,7 @@ export interface PhotoItem {
   aspect: 'portrait' | 'landscape';
   story: string;
   published?: boolean;
+  showOnOverview?: boolean;
   authorId?: string;
   authorName?: string;
 }
@@ -89,6 +92,7 @@ export interface VideoItem {
   publishedAt: string;
   description: string;
   published?: boolean;
+  showOnOverview?: boolean;
   authorId?: string;
   authorName?: string;
 }

@@ -93,12 +93,12 @@ export function ShareBar({
   return (
     <section
       aria-label={label}
-      className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 sm:p-5"
+      className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 sm:p-5 dark:border-zinc-800 dark:bg-[#14171B]"
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-1">
-          <h3 className="text-sm font-semibold text-[#111315]">{label}</h3>
-          <p className="truncate font-mono text-[11px] text-zinc-500" title={url}>
+          <h3 className="text-sm font-semibold text-[#111315] dark:text-zinc-100">{label}</h3>
+          <p className="truncate font-mono text-[11px] text-zinc-500 dark:text-zinc-400" title={url}>
             {url}
           </p>
         </div>
@@ -109,7 +109,7 @@ export function ShareBar({
             target="_blank"
             rel="noopener noreferrer"
             aria-label="Chia sẻ lên Facebook"
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 transition-colors hover:border-[#1877F2] hover:text-[#1877F2]"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 transition-colors hover:border-[#1877F2] hover:text-[#1877F2] dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-200 dark:hover:border-[#60A5FA] dark:hover:text-[#60A5FA]"
           >
             <Facebook className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Facebook</span>
@@ -120,7 +120,7 @@ export function ShareBar({
             target="_blank"
             rel="noopener noreferrer"
             aria-label="Chia sẻ lên X"
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 transition-colors hover:border-[#111315] hover:text-[#111315]"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 transition-colors hover:border-[#111315] hover:text-[#111315] dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-200 dark:hover:border-zinc-400 dark:hover:text-white"
           >
             <XBrandIcon />
             <span>X</span>
@@ -130,12 +130,12 @@ export function ShareBar({
             type="button"
             onClick={handleInstagramShare}
             aria-label="Sao chép nội dung để chia sẻ lên Instagram"
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:border-[#E1306C] hover:text-[#E1306C]"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:border-[#E1306C] hover:text-[#E1306C] dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-200 dark:hover:border-[#F472B6] dark:hover:text-[#F472B6]"
           >
             {copiedInstagram ? (
               <>
-                <Check className="h-3.5 w-3.5 text-[#E1306C]" aria-hidden="true" />
-                <span className="text-[#E1306C]">Đã chép cho Instagram</span>
+                <Check className="h-3.5 w-3.5 text-[#E1306C] dark:text-[#F472B6]" aria-hidden="true" />
+                <span className="text-[#E1306C] dark:text-[#F472B6]">Đã chép cho Instagram</span>
               </>
             ) : (
               <>
@@ -149,12 +149,12 @@ export function ShareBar({
             type="button"
             onClick={handleCopyLink}
             aria-label="Sao chép đường link"
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:border-[#2563EB] hover:text-[#2563EB]"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:border-[#2563EB] hover:text-[#2563EB] dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-200 dark:hover:border-[#60A5FA] dark:hover:text-[#60A5FA]"
           >
             {copiedLink ? (
               <>
-                <Check className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
-                <span className="text-[#2563EB]">Đã sao chép link</span>
+                <Check className="h-3.5 w-3.5 text-[#2563EB] dark:text-[#60A5FA]" aria-hidden="true" />
+                <span className="text-[#2563EB] dark:text-[#60A5FA]">Đã sao chép link</span>
               </>
             ) : (
               <>
@@ -169,7 +169,7 @@ export function ShareBar({
               type="button"
               onClick={handleNativeShare}
               aria-label="Mở hộp thoại chia sẻ của thiết bị"
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:border-zinc-400 hover:text-[#111315]"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:border-zinc-400 hover:text-[#111315] dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-200 dark:hover:border-zinc-500 dark:hover:text-white"
             >
               <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Khác</span>
@@ -179,7 +179,7 @@ export function ShareBar({
       </div>
 
       {copiedInstagram && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/80 pt-3 text-xs text-zinc-600">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/80 pt-3 text-xs text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">
           <span>
             Instagram web không hỗ trợ chia sẻ link trực tiếp — tiêu đề, mô tả và đường dẫn đã được chép sẵn vào bộ nhớ tạm.
           </span>
@@ -187,7 +187,7 @@ export function ShareBar({
             href="https://www.instagram.com/"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-medium text-[#E1306C] whitespace-nowrap hover:underline"
+            className="inline-flex items-center gap-1 font-medium text-[#E1306C] whitespace-nowrap hover:underline dark:text-[#F472B6]"
           >
             <span>Mở Instagram</span>
             <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -230,12 +230,12 @@ export function CopyLinkButton({
       type="button"
       onClick={handleCopy}
       aria-label={label}
-      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:bg-zinc-50 hover:text-[#111315] ${className}`}
+      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:bg-zinc-50 hover:text-[#111315] dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-200 dark:hover:bg-zinc-800 dark:hover:text-white ${className}`}
     >
       {copied ? (
         <>
-          <Check className="h-3.5 w-3.5 text-[#2563EB]" aria-hidden="true" />
-          <span className="text-[#2563EB]">{copiedLabel}</span>
+          <Check className="h-3.5 w-3.5 text-[#2563EB] dark:text-[#60A5FA]" aria-hidden="true" />
+          <span className="text-[#2563EB] dark:text-[#60A5FA]">{copiedLabel}</span>
         </>
       ) : (
         <>

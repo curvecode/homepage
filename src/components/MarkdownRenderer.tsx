@@ -1,8 +1,9 @@
 import { isValidElement, ReactNode, useEffect, useId, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { useTheme } from '../utils/theme';
 
-let mermaidInitialized = false;
+let lastMermaidTheme: 'neutral' | 'dark' | null = null;
 let mermaidRenderSeq = 0;
 
 interface MermaidDiagramProps {
@@ -11,6 +12,7 @@ interface MermaidDiagramProps {
 
 function MermaidDiagram({ code }: MermaidDiagramProps) {
   const reactId = useId();
+  const { isDark } = useTheme();
   const [svg, setSvg] = useState<string>('');
   const [error, setError] = useState<string>('');
 
@@ -23,19 +25,21 @@ function MermaidDiagram({ code }: MermaidDiagramProps) {
     }
 
     let cancelled = false;
+    const targetTheme: 'neutral' | 'dark' = isDark ? 'dark' : 'neutral';
+
     const timer = window.setTimeout(async () => {
       try {
         const mermaidModule = await import('mermaid');
         const mermaid = mermaidModule.default;
 
-        if (!mermaidInitialized) {
+        if (lastMermaidTheme !== targetTheme) {
           mermaid.initialize({
             startOnLoad: false,
-            theme: 'neutral',
+            theme: targetTheme,
             securityLevel: 'strict',
             fontFamily: 'Plus Jakarta Sans, sans-serif',
           });
-          mermaidInitialized = true;
+          lastMermaidTheme = targetTheme;
         }
 
         const safeBase = reactId.replace(/[^a-zA-Z0-9]/g, '');
@@ -62,15 +66,15 @@ function MermaidDiagram({ code }: MermaidDiagramProps) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [code, reactId]);
+  }, [code, reactId, isDark]);
 
   if (error) {
     return (
-      <div className="my-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-        <p className="text-xs font-medium text-amber-800">
+      <div className="my-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-900/60 dark:bg-amber-950/30">
+        <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
           Chưa thể vẽ sơ đồ Mermaid: {error}
         </p>
-        <pre className="mt-2 overflow-x-auto rounded-lg bg-[#111315] p-3 text-xs text-zinc-100">
+        <pre className="mt-2 overflow-x-auto rounded-lg bg-[#111315] p-3 text-xs text-zinc-100 dark:bg-[#0B0D0F]">
           <code>{code}</code>
         </pre>
       </div>
@@ -80,7 +84,7 @@ function MermaidDiagram({ code }: MermaidDiagramProps) {
   if (!svg) {
     return (
       <div
-        className="my-4 flex h-32 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-xs text-zinc-500 animate-pulse"
+        className="my-4 flex h-32 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-xs text-zinc-500 animate-pulse dark:border-zinc-800 dark:bg-[#14171B] dark:text-zinc-400"
         aria-busy="true"
       >
         Đang dựng sơ đồ Mermaid...
@@ -90,7 +94,7 @@ function MermaidDiagram({ code }: MermaidDiagramProps) {
 
   return (
     <div
-      className="my-5 flex justify-center overflow-x-auto rounded-xl border border-zinc-200 bg-white p-4 [&>svg]:h-auto [&>svg]:max-w-full"
+      className="my-5 flex justify-center overflow-x-auto rounded-xl border border-zinc-200 bg-white p-4 [&>svg]:h-auto [&>svg]:max-w-full dark:border-zinc-800 dark:bg-[#14171B]"
       dangerouslySetInnerHTML={{ __html: svg }}
     />
   );

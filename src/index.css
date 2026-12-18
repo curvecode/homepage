@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
@@ -149,6 +150,84 @@
   border-radius: 0.75rem;
   margin: 1.5rem 0;
   max-width: 100%;
+}
+
+/* Dark mode prose styling */
+.dark .markdown-body {
+  color: #D4D4D8;
+}
+
+.dark .markdown-body h1,
+.dark .markdown-body h2,
+.dark .markdown-body h3 {
+  color: #F4F4F5;
+}
+
+.dark .markdown-body h2 {
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+
+.dark .markdown-body li input[type="checkbox"] {
+  accent-color: #60A5FA;
+}
+
+.dark .markdown-body blockquote {
+  color: #D4D4D8;
+  background-color: #14171B;
+  border-color: #27272A;
+}
+
+.dark .markdown-body code {
+  background-color: #1B1F24;
+  color: #F4F4F5;
+}
+
+.dark .markdown-body pre {
+  background-color: #0F1216;
+  border: 1px solid #27272A;
+  color: #E4E4E7;
+}
+
+.dark .markdown-body pre code {
+  background-color: transparent;
+  color: inherit;
+}
+
+.dark .markdown-body th,
+.dark .markdown-body td {
+  border-color: #27272A;
+}
+
+.dark .markdown-body th {
+  background-color: #1B1F24;
+  color: #F4F4F5;
+}
+
+.dark .markdown-body a {
+  color: #60A5FA;
+}
+
+/* Smooth theme transition using View Transition API + CSS fallback */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after {
+  transition-property: background-color, border-color, color, fill, stroke, box-shadow !important;
+  transition-duration: 360ms !important;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

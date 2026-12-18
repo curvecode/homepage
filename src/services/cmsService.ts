@@ -357,6 +357,8 @@ export async function fetchProducts(
         demoUrl: d.demoUrl || undefined,
         highlights: Array.isArray(d.highlights) ? d.highlights : [],
         published: d.published !== false,
+        showOnOverview:
+          typeof d.showOnOverview === 'boolean' ? d.showOnOverview : undefined,
         authorId: d.authorId,
         authorName:
           typeof d.authorName === 'string' && d.authorName.trim()
@@ -406,6 +408,9 @@ export async function saveProduct(
   if (product.demoUrl?.trim()) {
     baseFields.demoUrl = clampStr(product.demoUrl, 300);
   }
+  if (typeof product.showOnOverview === 'boolean') {
+    baseFields.showOnOverview = product.showOnOverview;
+  }
   if (product.authorName !== undefined) {
     baseFields.authorName = clampStr(product.authorName, 80);
   }
@@ -450,6 +455,7 @@ export async function saveProduct(
           highlights: 'Điểm nổi bật',
           authorName: 'Tác giả',
           published: 'Trạng thái hiển thị',
+          showOnOverview: 'Hiển thị ở Tổng quan',
         });
         const newlyPublished = !wasPublished && isPublishedNow;
         await recordTimelineEvent({
@@ -534,6 +540,8 @@ export async function fetchPosts(
         tags: Array.isArray(d.tags) ? d.tags : [],
         content: d.content,
         published: d.published !== false,
+        showOnOverview:
+          typeof d.showOnOverview === 'boolean' ? d.showOnOverview : undefined,
         authorId: d.authorId,
         authorName:
           typeof d.authorName === 'string' && d.authorName.trim()
@@ -586,6 +594,9 @@ export async function savePost(
   if (post.youtubeId?.trim()) {
     baseFields.youtubeId = clampStr(post.youtubeId, 32);
   }
+  if (typeof post.showOnOverview === 'boolean') {
+    baseFields.showOnOverview = post.showOnOverview;
+  }
   if (post.authorName !== undefined) {
     baseFields.authorName = clampStr(post.authorName, 80);
   }
@@ -627,6 +638,7 @@ export async function savePost(
           content: 'Nội dung Markdown',
           authorName: 'Tác giả',
           published: 'Trạng thái hiển thị',
+          showOnOverview: 'Hiển thị ở Tổng quan',
         });
         const newlyPublished = !wasPublished && isPublishedNow;
         await recordTimelineEvent({
@@ -711,6 +723,8 @@ export async function fetchPhotos(
         aspect: d.aspect === 'portrait' ? 'portrait' : 'landscape',
         story: d.story,
         published: d.published !== false,
+        showOnOverview:
+          typeof d.showOnOverview === 'boolean' ? d.showOnOverview : undefined,
         authorId: d.authorId,
         authorName:
           typeof d.authorName === 'string' && d.authorName.trim()
@@ -749,6 +763,9 @@ export async function savePhoto(
     updatedAt: serverTimestamp(),
   };
 
+  if (typeof photo.showOnOverview === 'boolean') {
+    baseFields.showOnOverview = photo.showOnOverview;
+  }
   if (photo.authorName !== undefined) {
     baseFields.authorName = clampStr(photo.authorName, 80);
   }
@@ -792,6 +809,7 @@ export async function savePhoto(
           story: 'Câu chuyện ảnh',
           authorName: 'Tác giả',
           published: 'Trạng thái hiển thị',
+          showOnOverview: 'Hiển thị ở Tổng quan',
         });
         const newlyPublished = !wasPublished && isPublishedNow;
         await recordTimelineEvent({
@@ -868,6 +886,8 @@ export async function fetchVideos(
         publishedAt: d.publishedAt,
         description: d.description,
         published: d.published !== false,
+        showOnOverview:
+          typeof d.showOnOverview === 'boolean' ? d.showOnOverview : undefined,
         authorId: d.authorId,
         authorName:
           typeof d.authorName === 'string' && d.authorName.trim()
@@ -901,6 +921,9 @@ export async function saveVideo(
     updatedAt: serverTimestamp(),
   };
 
+  if (typeof video.showOnOverview === 'boolean') {
+    baseFields.showOnOverview = video.showOnOverview;
+  }
   if (video.authorName !== undefined) {
     baseFields.authorName = clampStr(video.authorName, 80);
   }
@@ -941,6 +964,7 @@ export async function saveVideo(
           description: 'Mô tả ngắn',
           authorName: 'Tác giả',
           published: 'Trạng thái hiển thị',
+          showOnOverview: 'Hiển thị ở Tổng quan',
         });
         const newlyPublished = !wasPublished && isPublishedNow;
         await recordTimelineEvent({
@@ -1150,39 +1174,98 @@ export async function removeCollaboratorInvite(email: string): Promise<void> {
   }
 }
 
+export async function updateOverviewVisibility(
+  entityType: 'product' | 'post' | 'photo' | 'video',
+  id: string,
+  showOnOverview: boolean,
+  itemTitle: string,
+  options?: { skipTimelineLog?: boolean; actorName?: string },
+): Promise<void> {
+  const collectionMap = {
+    product: 'products',
+    post: 'posts',
+    photo: 'photos',
+    video: 'videos',
+  } as const;
+  const labelMap = {
+    product: 'sản phẩm',
+    post: 'bài viết',
+    photo: 'ảnh',
+    video: 'video',
+  } as const;
+  const col = collectionMap[entityType];
+  const path = `${col}/${id}`;
+  try {
+    await updateDoc(doc(db, col, id), {
+      showOnOverview,
+      updatedAt: serverTimestamp(),
+    });
+    if (!options?.skipTimelineLog) {
+      await recordTimelineEvent({
+        action: 'update',
+        entityType,
+        entityId: id,
+        entityTitle: itemTitle,
+        summary: showOnOverview
+          ? `Đã bật hiển thị ${labelMap[entityType]} trên trang Tổng quan.`
+          : `Đã ẩn ${labelMap[entityType]} khỏi trang Tổng quan.`,
+        published: true,
+        actorName: options?.actorName,
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function seedStarterContentToFirestore(
   uid: string,
   authorName = 'CurveCode',
 ): Promise<void> {
   await saveSiteProfile(DEFAULT_SITE_PROFILE, uid, { skipTimelineLog: true });
 
-  for (const product of PRODUCTS) {
+  for (let i = 0; i < PRODUCTS.length; i++) {
     await saveProduct(
-      { ...product, published: true, authorName },
+      { ...PRODUCTS[i], published: true, showOnOverview: i < 2, authorName },
       uid,
       true,
       { skipTimelineLog: true },
     );
   }
-  for (const post of INITIAL_BLOG_POSTS) {
+  for (let i = 0; i < INITIAL_BLOG_POSTS.length; i++) {
     await savePost(
-      { ...post, published: true, authorName },
+      {
+        ...INITIAL_BLOG_POSTS[i],
+        published: true,
+        showOnOverview: i < 3,
+        authorName,
+      },
       uid,
       true,
       { skipTimelineLog: true },
     );
   }
-  for (const photo of MOBILE_PHOTOS) {
+  for (let i = 0; i < MOBILE_PHOTOS.length; i++) {
     await savePhoto(
-      { ...photo, published: true, authorName },
+      {
+        ...MOBILE_PHOTOS[i],
+        published: true,
+        showOnOverview: i < 3,
+        authorName,
+      },
       uid,
       true,
       { skipTimelineLog: true },
     );
   }
-  for (const video of YOUTUBE_VIDEOS) {
+  for (let i = 0; i < YOUTUBE_VIDEOS.length; i++) {
     await saveVideo(
-      { ...video, published: true, authorName },
+      {
+        ...YOUTUBE_VIDEOS[i],
+        published: true,
+        showOnOverview: i < 1,
+        authorName,
+      },
       uid,
       true,
       { skipTimelineLog: true },

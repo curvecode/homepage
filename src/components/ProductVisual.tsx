@@ -13,7 +13,7 @@ export function ProductVisual({ product, className = '' }: ProductVisualProps) {
   if (product.visualType === 'image' && product.imageUrl && !imageError) {
     return (
       <div
-        className={`relative overflow-hidden bg-zinc-100 ${className}`}
+        className={`relative overflow-hidden bg-zinc-100 dark:bg-[#1B1F24] ${className}`}
       >
         <img
           src={resolveAssetUrl(product.imageUrl)}
@@ -174,11 +174,11 @@ export function ProductVisual({ product, className = '' }: ProductVisualProps) {
   if (product.visualType === 'keyboard') {
     return (
       <div
-        className={`relative flex flex-col justify-between overflow-hidden bg-[#F3F4F6] p-6 ${className}`}
+        className={`relative flex flex-col justify-between overflow-hidden bg-[#F3F4F6] p-6 dark:bg-[#101318] ${className}`}
       >
-        <div className="flex items-center justify-between text-xs font-mono text-zinc-500">
+        <div className="flex items-center justify-between text-xs font-mono text-zinc-500 dark:text-zinc-400">
           <span>TELEX / VNI LATENCY</span>
-          <span className="tabular-nums text-[#2563EB] font-medium">
+          <span className="tabular-nums text-[#2563EB] font-medium dark:text-[#60A5FA]">
             1.8 ms avg
           </span>
         </div>
@@ -191,8 +191,11 @@ export function ProductVisual({ product, className = '' }: ProductVisualProps) {
               width={26}
               height={26}
               rx={5}
-              fill={col === 4 ? '#2563EB' : '#FFFFFF'}
-              stroke={col === 4 ? '#2563EB' : '#D4D4D8'}
+              className={
+                col === 4
+                  ? 'fill-[#2563EB] stroke-[#2563EB]'
+                  : 'fill-white stroke-zinc-300 dark:fill-[#1B1F24] dark:stroke-zinc-700'
+              }
               strokeWidth="1.2"
             />
           ))}
@@ -204,8 +207,11 @@ export function ProductVisual({ product, className = '' }: ProductVisualProps) {
               width={26}
               height={26}
               rx={5}
-              fill={col === 2 ? '#111315' : '#FFFFFF'}
-              stroke={col === 2 ? '#111315' : '#D4D4D8'}
+              className={
+                col === 2
+                  ? 'fill-[#111315] stroke-[#111315] dark:fill-zinc-100 dark:stroke-zinc-100'
+                  : 'fill-white stroke-zinc-300 dark:fill-[#1B1F24] dark:stroke-zinc-700'
+              }
               strokeWidth="1.2"
             />
           ))}
@@ -215,12 +221,11 @@ export function ProductVisual({ product, className = '' }: ProductVisualProps) {
             width={184}
             height={26}
             rx={6}
-            fill="#FFFFFF"
-            stroke="#D4D4D8"
+            className="fill-white stroke-zinc-300 dark:fill-[#1B1F24] dark:stroke-zinc-700"
             strokeWidth="1.2"
           />
         </svg>
-        <div className="flex items-center justify-between text-xs text-zinc-500 font-mono tabular-nums">
+        <div className="flex items-center justify-between text-xs text-zinc-500 font-mono tabular-nums dark:text-zinc-400">
           <span>112 WPM</span>
           <span>99.4% ACCURACY</span>
         </div>
@@ -230,31 +235,31 @@ export function ProductVisual({ product, className = '' }: ProductVisualProps) {
 
   return (
     <div
-      className={`relative flex flex-col justify-between overflow-hidden bg-[#F3F4F6] p-6 ${className}`}
+      className={`relative flex flex-col justify-between overflow-hidden bg-[#F3F4F6] p-6 dark:bg-[#101318] ${className}`}
     >
-      <div className="flex items-center justify-between text-xs font-mono text-zinc-500">
+      <div className="flex items-center justify-between text-xs font-mono text-zinc-500 dark:text-zinc-400">
         <span>EXIF PRIVACY FILTER</span>
-        <span className="text-[#111315] font-medium">GPS STRIPPED</span>
+        <span className="text-[#111315] font-medium dark:text-zinc-200">GPS STRIPPED</span>
       </div>
       <div className="my-3 grid grid-cols-3 gap-2 font-mono text-[11px]">
-        <div className="rounded-lg border border-zinc-200 bg-white p-2.5">
-          <div className="text-zinc-400">LENS</div>
-          <div className="mt-1 font-medium text-[#111315] tabular-nums">
+        <div className="rounded-lg border border-zinc-200 bg-white p-2.5 dark:border-zinc-800 dark:bg-[#1B1F24]">
+          <div className="text-zinc-400 dark:text-zinc-500">LENS</div>
+          <div className="mt-1 font-medium text-[#111315] tabular-nums dark:text-zinc-100">
             28mm f/1.8
           </div>
         </div>
-        <div className="rounded-lg border border-zinc-200 bg-white p-2.5">
-          <div className="text-zinc-400">SHUTTER</div>
-          <div className="mt-1 font-medium text-[#111315] tabular-nums">
+        <div className="rounded-lg border border-zinc-200 bg-white p-2.5 dark:border-zinc-800 dark:bg-[#1B1F24]">
+          <div className="text-zinc-400 dark:text-zinc-500">SHUTTER</div>
+          <div className="mt-1 font-medium text-[#111315] tabular-nums dark:text-zinc-100">
             1/250s · ISO 64
           </div>
         </div>
-        <div className="rounded-lg border border-zinc-200 bg-white p-2.5">
-          <div className="text-zinc-400">LOCATION</div>
-          <div className="mt-1 font-medium text-[#2563EB]">ĐÃ XOÁ</div>
+        <div className="rounded-lg border border-zinc-200 bg-white p-2.5 dark:border-zinc-800 dark:bg-[#1B1F24]">
+          <div className="text-zinc-400 dark:text-zinc-500">LOCATION</div>
+          <div className="mt-1 font-medium text-[#2563EB] dark:text-[#60A5FA]">ĐÃ XOÁ</div>
         </div>
       </div>
-      <div className="text-xs text-zinc-500 font-mono">
+      <div className="text-xs text-zinc-500 font-mono dark:text-zinc-400">
         Output: photo_01.webp (-68% size)
       </div>
     </div>

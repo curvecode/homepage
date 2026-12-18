@@ -51,6 +51,7 @@ export function MarkdownComposerModal({
   const [tagsInput, setTagsInput] = useState('Markdown, Ghi chú');
   const [youtubeInput, setYoutubeInput] = useState('');
   const [content, setContent] = useState(DEFAULT_TEMPLATE);
+  const [showOnOverview, setShowOnOverview] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
 
   useEffect(() => {
@@ -110,6 +111,7 @@ export function MarkdownComposerModal({
       youtubeId: parsedYt ?? undefined,
       tags: tags.length > 0 ? tags : ['Markdown'],
       content,
+      showOnOverview,
       authorName: authorName.trim() || defaultAuthorName,
       isUserCreated: true,
     };
@@ -133,23 +135,23 @@ export function MarkdownComposerModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="composer-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6 backdrop-blur-xs dark:bg-black/75"
       onClick={onClose}
     >
       <div
-        className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl"
+        className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#14171B]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
+        <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
           <div>
             <h2
               id="composer-modal-title"
-              className="font-display text-lg font-bold text-[#111315]"
+              className="font-display text-lg font-bold text-[#111315] dark:text-zinc-100"
             >
               Trình soạn thảo bài viết Markdown (.md)
             </h2>
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
               Xem trước trực tiếp, lưu thử nghiệm vào blog hoặc tải tệp .md chuẩn YAML Frontmatter cho GitHub Pages.
             </p>
           </div>
@@ -157,18 +159,18 @@ export function MarkdownComposerModal({
             type="button"
             aria-label="Đóng trình soạn thảo"
             onClick={onClose}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-zinc-500 cursor-pointer hover:bg-zinc-100 hover:text-[#111315]"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-zinc-500 cursor-pointer hover:bg-zinc-100 hover:text-[#111315] dark:text-zinc-400 dark:hover:bg-[#1B1F24] dark:hover:text-zinc-100"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Metadata Bar */}
-        <div className="grid grid-cols-1 gap-3 border-b border-zinc-200 bg-zinc-50 px-6 py-4 md:grid-cols-12">
+        <div className="grid grid-cols-1 gap-3 border-b border-zinc-200 bg-zinc-50 px-6 py-4 md:grid-cols-12 dark:border-zinc-800 dark:bg-[#0F1216]">
           <div className="md:col-span-5">
             <label
               htmlFor="md-title"
-              className="mb-1 block text-xs font-medium text-zinc-600"
+              className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
             >
               Tiêu đề bài viết
             </label>
@@ -178,14 +180,14 @@ export function MarkdownComposerModal({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Ví dụ: Tìm hiểu Memory Leak trong JavaScript"
-              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none"
+              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] placeholder:text-zinc-400 focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
             />
           </div>
 
           <div className="md:col-span-3">
             <label
               htmlFor="md-category"
-              className="mb-1 block text-xs font-medium text-zinc-600"
+              className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
             >
               Chuyên mục
             </label>
@@ -195,7 +197,7 @@ export function MarkdownComposerModal({
               onChange={(e) =>
                 setCategory(e.target.value as 'computer-science' | 'cooking')
               }
-              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none"
+              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
             >
               <option value="computer-science">Kiến thức máy tính</option>
               <option value="cooking">Công thức nấu ăn</option>
@@ -205,7 +207,7 @@ export function MarkdownComposerModal({
           <div className="md:col-span-4">
             <label
               htmlFor="md-youtube"
-              className="mb-1 block text-xs font-medium text-zinc-600"
+              className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
             >
               Link hoặc ID YouTube nhúng (tuỳ chọn)
             </label>
@@ -215,14 +217,14 @@ export function MarkdownComposerModal({
               value={youtubeInput}
               onChange={(e) => setYoutubeInput(e.target.value)}
               placeholder="https://youtube.com/watch?v=..."
-              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none"
+              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] placeholder:text-zinc-400 focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
             />
           </div>
 
           <div className="md:col-span-5">
             <label
               htmlFor="md-excerpt"
-              className="mb-1 block text-xs font-medium text-zinc-600"
+              className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
             >
               Mô tả ngắn
             </label>
@@ -232,14 +234,14 @@ export function MarkdownComposerModal({
               value={excerpt}
               onChange={(e) => setExcerpt(e.target.value)}
               placeholder="Tóm tắt ngắn gọn nội dung chính của bài viết..."
-              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none"
+              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] placeholder:text-zinc-400 focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
             />
           </div>
 
           <div className="md:col-span-3">
             <label
               htmlFor="md-author"
-              className="mb-1 block text-xs font-medium text-zinc-600"
+              className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
             >
               Tác giả (Author)
             </label>
@@ -249,14 +251,14 @@ export function MarkdownComposerModal({
               value={authorName}
               onChange={(e) => setAuthorName(e.target.value)}
               placeholder={defaultAuthorName}
-              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none"
+              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] placeholder:text-zinc-400 focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
             />
           </div>
 
           <div className="md:col-span-4">
             <label
               htmlFor="md-tags"
-              className="mb-1 block text-xs font-medium text-zinc-600"
+              className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
             >
               Thẻ (ngăn cách bởi dấu phẩy)
             </label>
@@ -265,21 +267,21 @@ export function MarkdownComposerModal({
               type="text"
               value={tagsInput}
               onChange={(e) => setTagsInput(e.target.value)}
-              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none"
+              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-100 dark:focus:border-[#60A5FA]"
             />
           </div>
         </div>
 
         {/* Split Editor & Preview */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-zinc-200 lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+        <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-zinc-200 lg:grid-cols-2 lg:divide-x lg:divide-y-0 dark:divide-zinc-800">
           {/* Left Editor */}
           <div className="flex min-h-0 flex-col">
-            <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 bg-white px-4 py-2 text-xs">
-              <span className="font-medium text-zinc-500">Chèn nhanh:</span>
+            <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 bg-white px-4 py-2 text-xs dark:border-zinc-800 dark:bg-[#14171B]">
+              <span className="font-medium text-zinc-500 dark:text-zinc-400">Chèn nhanh:</span>
               <button
                 type="button"
                 onClick={() => insertSnippet('## Tiêu đề mục mới\n\nNội dung...')}
-                className="rounded border border-zinc-200 px-2 py-1 text-zinc-700 cursor-pointer hover:bg-zinc-100"
+                className="rounded border border-zinc-200 px-2 py-1 text-zinc-700 cursor-pointer hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-[#1B1F24]"
               >
                 Tiêu đề H2
               </button>
@@ -288,7 +290,7 @@ export function MarkdownComposerModal({
                 onClick={() =>
                   insertSnippet('```ts\nconsole.log("CurveCode");\n```')
                 }
-                className="rounded border border-zinc-200 px-2 py-1 text-zinc-700 cursor-pointer hover:bg-zinc-100"
+                className="rounded border border-zinc-200 px-2 py-1 text-zinc-700 cursor-pointer hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-[#1B1F24]"
               >
                 Khối Code
               </button>
@@ -299,7 +301,7 @@ export function MarkdownComposerModal({
                     '- [ ] Nguyên liệu 1 (100g)\n- [ ] Nguyên liệu 2 (2 thìa)',
                   )
                 }
-                className="rounded border border-zinc-200 px-2 py-1 text-zinc-700 cursor-pointer hover:bg-zinc-100"
+                className="rounded border border-zinc-200 px-2 py-1 text-zinc-700 cursor-pointer hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-[#1B1F24]"
               >
                 Checklist nguyên liệu
               </button>
@@ -310,21 +312,21 @@ export function MarkdownComposerModal({
                     '| Tiêu chí | Giá trị |\n| :--- | :--- |\n| Tốc độ | Nhanh |',
                   )
                 }
-                className="rounded border border-zinc-200 px-2 py-1 text-zinc-700 cursor-pointer hover:bg-zinc-100"
+                className="rounded border border-zinc-200 px-2 py-1 text-zinc-700 cursor-pointer hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-[#1B1F24]"
               >
                 Bảng
               </button>
               <button
                 type="button"
                 onClick={() => insertSnippet(MERMAID_FLOWCHART_SNIPPET)}
-                className="rounded border border-zinc-200 px-2 py-1 text-[#2563EB] cursor-pointer hover:bg-blue-50"
+                className="rounded border border-zinc-200 px-2 py-1 text-[#2563EB] cursor-pointer hover:bg-blue-50 dark:border-zinc-700 dark:text-[#60A5FA] dark:hover:bg-blue-950/40"
               >
                 Flowchart (Mermaid)
               </button>
               <button
                 type="button"
                 onClick={() => insertSnippet(MERMAID_SEQUENCE_SNIPPET)}
-                className="rounded border border-zinc-200 px-2 py-1 text-[#2563EB] cursor-pointer hover:bg-blue-50"
+                className="rounded border border-zinc-200 px-2 py-1 text-[#2563EB] cursor-pointer hover:bg-blue-50 dark:border-zinc-700 dark:text-[#60A5FA] dark:hover:bg-blue-950/40"
               >
                 Sequence (Mermaid)
               </button>
@@ -333,16 +335,16 @@ export function MarkdownComposerModal({
               aria-label="Nội dung Markdown"
               value={content}
               onChange={(e) => setContent(e.target.value)}
-              className="h-full w-full flex-1 resize-none bg-[#FAFAFA] p-5 font-mono text-sm leading-relaxed text-[#111315] focus:outline-none"
+              className="h-full w-full flex-1 resize-none bg-[#FAFAFA] p-5 font-mono text-sm leading-relaxed text-[#111315] focus:outline-none dark:bg-[#0B0D0F] dark:text-zinc-100"
             />
           </div>
 
           {/* Right Live Preview */}
-          <div className="min-h-0 overflow-y-auto bg-white p-6">
-            <div className="mb-4 text-xs font-medium text-zinc-400">
+          <div className="min-h-0 overflow-y-auto bg-white p-6 dark:bg-[#14171B]">
+            <div className="mb-4 text-xs font-medium text-zinc-400 dark:text-zinc-500">
               Xem trước kết quả hiển thị
             </div>
-            <h3 className="font-display text-2xl font-bold text-[#111315]">
+            <h3 className="font-display text-2xl font-bold text-[#111315] dark:text-zinc-100">
               {title.trim() || 'Tiêu đề bài viết xem trước'}
             </h3>
             {extractYoutubeId(youtubeInput) && (
@@ -359,15 +361,28 @@ export function MarkdownComposerModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 bg-zinc-50 px-6 py-4">
-          <div className="text-xs text-red-600 font-medium">
-            {errorMessage}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 bg-zinc-50 px-6 py-4 dark:border-zinc-800 dark:bg-[#0F1216]">
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 cursor-pointer select-none dark:text-zinc-300">
+              <input
+                type="checkbox"
+                checked={showOnOverview}
+                onChange={(e) => setShowOnOverview(e.target.checked)}
+                className="h-4 w-4 rounded border-zinc-300 text-[#2563EB] focus:ring-[#2563EB] dark:border-zinc-600 dark:bg-[#1B1F24]"
+              />
+              <span>Hiển thị ở trang Tổng quan</span>
+            </label>
+            {errorMessage && (
+              <div className="text-xs text-red-600 font-medium dark:text-red-400">
+                {errorMessage}
+              </div>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={handleDownload}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-[#111315] cursor-pointer hover:bg-zinc-100"
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-[#111315] cursor-pointer hover:bg-zinc-100 dark:border-zinc-700 dark:bg-[#1B1F24] dark:text-zinc-200 dark:hover:bg-zinc-800"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
               <span>Tải tệp .md</span>

@@ -103,16 +103,16 @@ export function MediaGalleryView({
     <div className="space-y-20 py-10">
       {/* Mobile Photography Section */}
       <section className="space-y-8">
-        <div className="flex flex-col justify-between gap-4 border-b border-zinc-200 pb-8 sm:flex-row sm:items-end">
+        <div className="flex flex-col justify-between gap-4 border-b border-zinc-200 pb-8 sm:flex-row sm:items-end dark:border-zinc-800">
           <div className="max-w-2xl space-y-2">
-            <h1 className="font-display text-3xl font-bold tracking-tight text-[#111315] sm:text-4xl">
+            <h1 className="font-display text-3xl font-bold tracking-tight text-[#111315] sm:text-4xl dark:text-zinc-100">
               Nhật ký ảnh chụp bằng điện thoại
             </h1>
-            <p className="text-base text-zinc-600">
+            <p className="text-base text-zinc-600 dark:text-zinc-400">
               Những khung hình ghi lại nhanh trong lúc đi dạo, đi làm hoặc nấu ăn cuối tuần. Bấm vào từng ảnh để xem kích thước lớn và thông số chụp EXIF.
             </p>
           </div>
-          <div className="inline-flex items-center gap-2 text-xs font-mono text-zinc-500">
+          <div className="inline-flex items-center gap-2 text-xs font-mono text-zinc-500 dark:text-zinc-400">
             <Camera className="h-4 w-4" aria-hidden="true" />
             <span>{photos.length} ảnh · Đã xoá toạ độ GPS</span>
           </div>
@@ -124,14 +124,14 @@ export function MediaGalleryView({
             {[0, 1, 2, 3, 4].map((idx) => (
               <div
                 key={idx}
-                className={`animate-pulse rounded-2xl border border-zinc-200 bg-zinc-200 ${
+                className={`animate-pulse rounded-2xl border border-zinc-200 bg-zinc-200 dark:border-zinc-800 dark:bg-zinc-800 ${
                   idx === 0 ? 'sm:row-span-2 min-h-[420px]' : 'aspect-[4/3]'
                 }`}
               />
             ))}
           </div>
         ) : photos.length === 0 ? (
-          <div className="rounded-2xl border border-zinc-200 bg-white p-12 text-center text-sm text-zinc-500">
+          <div className="rounded-2xl border border-zinc-200 bg-white p-12 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:bg-[#14171B] dark:text-zinc-400">
             Chưa có ảnh nào được đăng tải.
           </div>
         ) : (
@@ -144,7 +144,7 @@ export function MediaGalleryView({
                   key={photo.id}
                   type="button"
                   onClick={() => setActivePhotoIndex(index)}
-                  className={`group relative overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-900 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${
+                  className={`group relative overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-900 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] dark:border-zinc-800 ${
                     index === 0 ? 'sm:row-span-2 min-h-[420px]' : 'aspect-[4/3]'
                   }`}
                 >
@@ -197,13 +197,13 @@ export function MediaGalleryView({
       </section>
 
       {/* YouTube Embedded Section */}
-      <section className="space-y-8 border-t border-zinc-200 pt-14">
+      <section className="space-y-8 border-t border-zinc-200 pt-14 dark:border-zinc-800">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
           <div className="max-w-2xl space-y-2">
-            <h2 className="font-display text-2xl font-bold tracking-tight text-[#111315] sm:text-3xl">
+            <h2 className="font-display text-2xl font-bold tracking-tight text-[#111315] sm:text-3xl dark:text-zinc-100">
               Video YouTube nhúng trực tiếp
             </h2>
-            <p className="text-base text-zinc-600">
+            <p className="text-base text-zinc-600 dark:text-zinc-400">
               Lưu trữ video trên YouTube để giữ dung lượng kho lưu trữ GitHub luôn nhẹ, chỉ nhúng trình phát 16:9 vào trang web khi người xem bấm mở.
             </p>
           </div>
@@ -223,12 +223,12 @@ export function MediaGalleryView({
                 onChange={(e) => setCustomYtUrl(e.target.value)}
                 placeholder="Dán link YouTube để thử nhúng..."
                 aria-label="Link video YouTube"
-                className="h-10 w-full rounded-lg border border-zinc-200 bg-white pl-9 pr-3 text-sm text-[#111315] focus:border-[#2563EB] focus:outline-none"
+                className="h-10 w-full rounded-lg border border-zinc-200 bg-white pl-9 pr-3 text-sm text-[#111315] placeholder:text-zinc-400 focus:border-[#2563EB] focus:outline-none dark:border-zinc-800 dark:bg-[#14171B] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-[#60A5FA]"
               />
             </div>
             <button
               type="submit"
-              className="min-h-[40px] rounded-lg bg-[#111315] px-4 py-2 text-sm font-medium text-white whitespace-nowrap shrink-0 cursor-pointer hover:bg-[#2563EB]"
+              className="min-h-[40px] rounded-lg bg-[#111315] px-4 py-2 text-sm font-medium text-white whitespace-nowrap shrink-0 cursor-pointer hover:bg-[#2563EB] dark:bg-zinc-100 dark:text-[#111315] dark:hover:bg-[#60A5FA] dark:hover:text-[#0B0D0F]"
             >
               Xem thử nhúng
             </button>
@@ -236,25 +236,25 @@ export function MediaGalleryView({
         </div>
 
         {customYtError && (
-          <p className="text-xs font-medium text-red-600">{customYtError}</p>
+          <p className="text-xs font-medium text-red-600 dark:text-red-400">{customYtError}</p>
         )}
 
         {isLoading ? (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 animate-pulse" aria-busy="true">
             <div className="space-y-4 lg:col-span-8">
-              <div className="aspect-video rounded-2xl bg-zinc-200" />
-              <div className="space-y-3 rounded-2xl border border-zinc-200 bg-white p-6">
-                <div className="h-3.5 w-40 rounded bg-zinc-200" />
-                <div className="h-6 w-2/3 rounded bg-zinc-200" />
-                <div className="h-4 w-full rounded bg-zinc-200" />
+              <div className="aspect-video rounded-2xl bg-zinc-200 dark:bg-zinc-800" />
+              <div className="space-y-3 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#14171B]">
+                <div className="h-3.5 w-40 rounded bg-zinc-200 dark:bg-zinc-800" />
+                <div className="h-6 w-2/3 rounded bg-zinc-200 dark:bg-zinc-800" />
+                <div className="h-4 w-full rounded bg-zinc-200 dark:bg-zinc-800" />
               </div>
             </div>
             <div className="space-y-3 lg:col-span-4">
-              <div className="h-4 w-36 rounded bg-zinc-200" />
+              <div className="h-4 w-36 rounded bg-zinc-200 dark:bg-zinc-800" />
               {[0, 1, 2].map((idx) => (
                 <div
                   key={idx}
-                  className="h-20 rounded-xl border border-zinc-200 bg-white"
+                  className="h-20 rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#14171B]"
                 />
               ))}
             </div>
@@ -264,7 +264,7 @@ export function MediaGalleryView({
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* Theater Player */}
             <div className="space-y-4 lg:col-span-8">
-              <div className="aspect-video overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-950">
+              <div className="aspect-video overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-950 dark:border-zinc-800">
                 <iframe
                   key={selectedVideo.youtubeId}
                   title={selectedVideo.title}
@@ -276,14 +276,14 @@ export function MediaGalleryView({
                 />
               </div>
 
-              <div className="flex flex-col justify-between gap-4 rounded-2xl border border-zinc-200 bg-white p-6 sm:flex-row sm:items-start">
+              <div className="flex flex-col justify-between gap-4 rounded-2xl border border-zinc-200 bg-white p-6 sm:flex-row sm:items-start dark:border-zinc-800 dark:bg-[#14171B]">
                 <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
-                    <span className="font-medium text-[#2563EB]">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                    <span className="font-medium text-[#2563EB] dark:text-[#60A5FA]">
                       {selectedVideo.category}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span className="font-medium text-zinc-700">
+                    <span className="font-medium text-zinc-700 dark:text-zinc-300">
                       Author:{' '}
                       {selectedVideo.authorName?.trim() || fallbackAuthorName}
                     </span>
@@ -294,10 +294,10 @@ export function MediaGalleryView({
                       {selectedVideo.duration}
                     </span>
                   </div>
-                  <h3 className="font-display text-xl font-semibold text-[#111315]">
+                  <h3 className="font-display text-xl font-semibold text-[#111315] dark:text-zinc-100">
                     {selectedVideo.title}
                   </h3>
-                  <p className="text-sm leading-relaxed text-zinc-600">
+                  <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
                     {selectedVideo.description}
                   </p>
                 </div>
@@ -305,12 +305,12 @@ export function MediaGalleryView({
                 <button
                   type="button"
                   onClick={handleCopyEmbedSnippet}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 self-start rounded-lg border border-zinc-200 px-3.5 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 cursor-pointer hover:bg-zinc-50"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 self-start rounded-lg border border-zinc-200 px-3.5 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 cursor-pointer hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-[#1B1F24]"
                 >
                   {copiedSnippet ? (
                     <>
                       <Check
-                        className="h-3.5 w-3.5 text-[#2563EB]"
+                        className="h-3.5 w-3.5 text-[#2563EB] dark:text-[#60A5FA]"
                         aria-hidden="true"
                       />
                       <span>Đã chép mã nhúng</span>
@@ -327,7 +327,7 @@ export function MediaGalleryView({
 
             {/* Playlist Selector */}
             <div className="space-y-3 lg:col-span-4">
-              <div className="text-xs font-semibold text-zinc-500">
+              <div className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
                 Danh sách video trên kênh ({videos.length})
               </div>
               <div className="space-y-3">
@@ -341,14 +341,14 @@ export function MediaGalleryView({
                       onClick={() => setSelectedVideo(video)}
                       className={`w-full rounded-xl border p-4 text-left cursor-pointer transition-colors duration-150 ${
                         isSelected
-                          ? 'border-[#2563EB] bg-white'
-                          : 'border-zinc-200 bg-white hover:border-zinc-300'
+                          ? 'border-[#2563EB] bg-white dark:border-[#60A5FA] dark:bg-[#1B1F24]'
+                          : 'border-zinc-200 bg-white hover:border-zinc-300 dark:border-zinc-800 dark:bg-[#14171B] dark:hover:border-zinc-700'
                       }`}
                     >
-                      <div className="flex items-center justify-between text-xs text-zinc-500">
+                      <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
                         <span
                           className={
-                            isSelected ? 'font-semibold text-[#2563EB]' : ''
+                            isSelected ? 'font-semibold text-[#2563EB] dark:text-[#60A5FA]' : ''
                           }
                         >
                           {video.category}
@@ -357,7 +357,7 @@ export function MediaGalleryView({
                           {video.duration}
                         </span>
                       </div>
-                      <h4 className="mt-1.5 font-display text-sm font-semibold text-[#111315] line-clamp-2">
+                      <h4 className="mt-1.5 font-display text-sm font-semibold text-[#111315] line-clamp-2 dark:text-zinc-100">
                         {video.title}
                       </h4>
                     </button>
